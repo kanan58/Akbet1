@@ -1,0 +1,247 @@
+"use client";
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail,
+  signInWithEmailAndPassword, signOut,
+} from "firebase/auth";
+import { auth, api } from "../src/lib/firebase";
+import { FormField, StatusNotice, ThemeSwitch, homeFor, useLang } from "../src/ui";
+import { emailProblem, friendly, passwordProblem } from "../src/lib/authErrors";
+
+const T = {
+  en: {
+    login: "Log in", register: "Create account", email: "Email", password: "Password", confirm: "Confirm password",
+    show: "Show password", forgot: "Forgot password?", sendReset: "Send reset link", back: "Back to log in",
+    toRegister: "New here? Create an account", toLogin: "Already have an account? Log in",
+    resetHelp: "Enter your email and we will send you a link to choose a new password.",
+    resetSent: "If this email has an account, we sent a link to reset the password. Check your inbox and spam folder.",
+    verifyTitle: "Check your email", cont: "Continue", resend: "Send link again", resendIn: "Send again in",
+    other: "Use a different account", sentAgain: "Link sent. Check your inbox and spam folder.",
+    verifyText: "We sent a link to confirm your email address to",
+    verifyThen: "Open it, then tap Continue.", footer: "18+ only. Play responsibly.",
+  },
+  am: {
+    login: "ይግቡ", register: "መለያ ፍጠር", email: "ኢሜይል", password: "የይለፍ ቃል", confirm: "የይለፍ ቃል ያረጋግጡ",
+    show: "የይለፍ ቃል አሳይ", forgot: "የይለፍ ቃል ረሱ?", sendReset: "የመቀየሪያ ሊንክ ላክ", back: "ወደ መግቢያ ተመለስ",
+    toRegister: "አዲስ ነዎት? መለያ ይፍጠሩ", toLogin: "መለያ አለዎት? ይግቡ",
+    resetHelp: "ኢሜይልዎን ያስገቡ፤ አዲስ የይለፍ ቃል ለመምረጥ ሊንክ እንልክልዎታለን።",
+    resetSent: "ይህ ኢሜይል መለያ ካለው፣ የይለፍ ቃል መቀየሪያ ሊንክ ልከናል። የገቢ መልዕክት ሳጥንዎን እና የአይፈለጌ መልዕክት ሳጥንን ይመልከቱ።",
+    verifyTitle: "ኢሜይልዎን ይመልከቱ", cont: "ቀጥል", resend: "ሊንኩን እንደገና ላክ", resendIn: "እንደገና ለመላክ",
+    other: "ሌላ መለያ ይጠቀሙ", sentAgain: "ሊንኩ ተልኳል። የገቢ መልዕክት ሳጥንዎን እና የአይፈለጌ መልዕክት ሳጥንን ይመልከቱ።",
+    verifyText: "ኢሜይልዎን ለማረጋገጥ ሊንክ ወደዚህ ልከናል፦",
+    verifyThen: "ሊንኩን ይክፈቱ፣ ከዚያ ቀጥል ይጫኑ።", footer: "ከ18 ዓመት በላይ ብቻ። በኃላፊነት ይጫወቱ።",
+  },
+};
+
+type Mode = "login" | "register" | "reset" | "verify";
+
+export default function Login() {
+  const router = useRouter();
+  const { lang, toggle } = useLang();
+  const s = T[lang];
+  const [mode, setMode] = useState<Mode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [show, setShow] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [wait, setWait] = useState(0);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
+
+  useEffect(() => {
+    (async () => {
+      await auth.authStateReady();
+      if (auth.currentUser) {
+        setEmail(auth.currentUser.email ?? "");
+        try { await enter(); } catch (e: any) { setNote({ ok: false, text: friendly(e, lang) }); }
+      }
+    })();
+  }, []);
+
+  async function enter() {
+    try {
+      const me = await api("/me");
+      router.replace(homeFor(me.role));
+    } catch (e: any) {
+      if (e?.code === "EMAIL_NOT_VERIFIED") { setMode("verify"); return; }
+      if (e?.status === 401) { await signOut(auth); setMode("login"); throw e; }
+      router.replace(homeFor("customer"));
+    }
+  }
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setNote(null);
+    try { await fn(); } catch (e: any) { setNote({ ok: false, text: friendly(e, lang) }); }
+    setBusy(false);
+  };
+
+  const doLogin = () => run(async () => {
+    if (emailProblem(email)) throw { code: "auth/invalid-email" };
+    if (!password) throw { code: "auth/missing-password" };
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+    await enter();
+  });
+
+  const doRegister = () => run(async () => {
+    if (emailProblem(email)) throw { code: "auth/invalid-email" };
+    if (passwordProblem(password)) throw { code: "auth/weak-password" };
+    if (password !== confirm) throw { code: "app/mismatch" };
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    try { await sendEmailVerification(cred.user); setWait(30); } catch {}
+    await enter();
+  });
+
+  const doReset = () => run(async () => {
+    if (emailProblem(email)) throw { code: "auth/invalid-email" };
+    try { await sendPasswordResetEmail(auth, email.trim()); }
+    catch (e: any) { if (e?.code !== "auth/user-not-found") throw e; }
+    setNote({ ok: true, text: s.resetSent });
+  });
+
+  const doContinue = () => run(async () => {
+    const u = auth.currentUser;
+    if (!u) { setMode("login"); return; }
+    await u.reload();
+    await u.getIdToken(true);
+    if (!u.emailVerified) throw { code: "app/not-verified" };
+    await enter();
+  });
+
+  const doResend = () => run(async () => {
+    const u = auth.currentUser;
+    if (!u) { setMode("login"); return; }
+    await sendEmailVerification(u);
+    setWait(30);
+    setNote({ ok: true, text: s.sentAgain });
+  });
+
+  const otherAccount = async () => { await signOut(auth); setMode("login"); setPassword(""); setConfirm(""); setNote(null); };
+  const go = (m: Mode) => { setMode(m); setNote(null); };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (mode === "login") doLogin(); else if (mode === "register") doRegister(); else if (mode === "reset") doReset();
+  };
+
+  if (!mounted) {
+    return (
+      <main className="wrap" style={{ paddingTop: 40 }}>
+        <div className="top">
+          <h1 style={{ fontSize: 34, margin: 0 }}>AKbet</h1>
+        </div>
+        <div className="card">
+          <h3 style={{ marginTop: 0 }}>{T.en.login}</h3>
+          <p className="muted" style={{ margin: 0 }}>...</p>
+        </div>
+        <p className="muted">{T.en.footer}</p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="wrap" style={{ paddingTop: 40 }}>
+      <div className="top">
+        <h1 style={{ fontSize: 34, margin: 0 }}>AKbet</h1>
+        <div className="row-wrap">
+          <ThemeSwitch />
+          <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "አማርኛ" : "English"}</button>
+        </div>
+      </div>
+
+      <div className="card">
+        {mode === "verify" ? (
+          <>
+            <h3 style={{ marginTop: 0 }}>{s.verifyTitle}</h3>
+            <p>{s.verifyText} <b>{auth.currentUser?.email ?? email}</b>. {s.verifyThen}</p>
+            <button className="btn emerald block" type="button" disabled={busy} onClick={doContinue}>{s.cont}</button>
+            <button className="btn block ghost" type="button" style={{ marginTop: 10 }} disabled={busy || wait > 0} onClick={doResend}>
+              {wait > 0 ? `${s.resendIn} ${wait}s` : s.resend}
+            </button>
+            <button className="linkbtn" type="button" onClick={otherAccount}>{s.other}</button>
+          </>
+        ) : (
+          <form onSubmit={submit} noValidate>
+            <h3 style={{ marginTop: 0 }}>{mode === "login" ? s.login : mode === "register" ? s.register : s.forgot}</h3>
+            {mode === "reset" && <p className="muted">{s.resetHelp}</p>}
+
+            <FormField label={s.email} htmlFor="email">
+              <input
+                id="email"
+                className="input"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                suppressHydrationWarning
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+              />
+            </FormField>
+
+            {mode !== "reset" && (
+              <FormField label={s.password} htmlFor="pw">
+                <input
+                  id="pw"
+                  className="input"
+                  type={show ? "text" : "password"}
+                  suppressHydrationWarning
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </FormField>
+            )}
+
+            {mode === "register" && (
+              <FormField label={s.confirm} htmlFor="pw2">
+                <input
+                  id="pw2"
+                  className="input"
+                  type={show ? "text" : "password"}
+                  autoComplete="new-password"
+                  suppressHydrationWarning
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                />
+              </FormField>
+            )}
+
+            {mode !== "reset" && (
+              <label className="row muted">
+                <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> {s.show}
+              </label>
+            )}
+
+            <button className="btn block" type="submit" disabled={busy}>
+              {mode === "login" ? s.login : mode === "register" ? s.register : s.sendReset}
+            </button>
+
+            {mode === "login" && <button className="linkbtn" type="button" onClick={() => go("reset")}>{s.forgot}</button>}
+            {mode === "reset" && <button className="linkbtn" type="button" onClick={() => go("login")}>{s.back}</button>}
+            {mode !== "reset" && (
+              <div>
+                <button className="linkbtn" type="button" onClick={() => go(mode === "login" ? "register" : "login")}>
+                  {mode === "login" ? s.toRegister : s.toLogin}
+                </button>
+              </div>
+            )}
+          </form>
+        )}
+        {note && (
+          <div style={{ marginTop: 12 }}>
+            <StatusNotice tone={note.ok ? "emerald" : "coral"} message={note.text} />
+          </div>
+        )}
+      </div>
+      <p className="muted">{s.footer}</p>
+    </main>
+  );
+}

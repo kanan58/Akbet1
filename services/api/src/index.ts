@@ -1,0 +1,257 @@
+import "./loadEnv.js";
+import express, { NextFunction, Request, Response } from "express";
+import helmet from "helmet";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
+import { z } from "zod";
+import { getAppCheck } from "firebase-admin/app-check";
+import { pool, HttpError, isDbUnavailable, withDbRetry, withTx } from "./db.js";
+import { parseOrigins } from "./cors.js";
+import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
+import { authenticate, requireRole } from "./auth.js";
+import { issueCoins } from "./ledger.js";
+import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
+import { getWalletSummary } from "./pay/service.js";
+import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
+import { normalizeEmail } from "./authGate.js";
+import { sportsRouter, opsSportsRouter, jobsRouter } from "./sports/routes.js";
+import { gamesRouter, adminGamesRouter } from "./games/routes.js";
+import { rgRouter } from "./rg/rg.js";
+import { logAdminAudit } from "./audit.js";
+import { assertSafeRuntimeMode } from "./mode.js";
+import { logStartupEnv } from "./env.js";
+
+let runtimeMode: { appEnv: "production" | "staging" | "development"; simulationMode: boolean };
+try {
+  runtimeMode = assertSafeRuntimeMode();
+} catch (e: any) {
+  console.error(JSON.stringify({ severity: "ERROR", message: e?.message ?? String(e) }));
+  process.exit(1);
+}
+
+ensureFirebaseAdmin();
+logStartupEnv(runtimeMode.appEnv, runtimeMode.simulationMode);
+
+const app = express();
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+app.use(helmet());
+app.use((_req, res, next) => {
+  res.setHeader("X-AKbet-Mode", runtimeMode.simulationMode ? "simulation" : runtimeMode.appEnv);
+  next();
+});
+
+// ---- CORS: only your own website(s). The API uses "Authorization: Bearer" tokens, not cookies, so no credentials mode is needed. ----
+// ALLOWED_ORIGINS="https://akbet-nine.vercel.app,https://akbet-*-kalanikunj.vercel.app"   (see src/cors.ts for the rules)
+const origins = parseOrigins(process.env.ALLOWED_ORIGINS ?? "http://localhost:3000");
+origins.warnings.forEach((w) => console.warn(JSON.stringify({ severity: "WARNING", message: "ALLOWED_ORIGINS: " + w })));
+console.log(JSON.stringify({ severity: "INFO", message: "CORS allows", exact: origins.exact, patterns: origins.patterns }));
+const rejectedSeen = new Set<string>();
+app.use(cors({
+  origin: (o, cb) => {
+    if (!o) return cb(null, true);                      // curl, server-to-server, same-origin: no Origin header
+    const ok = origins.test(o);
+    if (!ok && !rejectedSeen.has(o) && rejectedSeen.size < 100) {   // say why the browser will report "Cannot reach the server"
+      rejectedSeen.add(o);
+      console.warn(JSON.stringify({ severity: "WARNING", message: "CORS blocked origin (add it to ALLOWED_ORIGINS)", origin: o }));
+    }
+    cb(null, ok);
+  },
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Firebase-AppCheck"],
+  maxAge: 86400,                                         // browsers cache the preflight for a day
+  optionsSuccessStatus: 204,
+}));
+
+app.use(express.json({
+  limit: "100kb",
+  verify: (req, _res, buf) => {
+    (req as any).rawBody = buf;
+  },
+}));
+
+// ---- one JSON log line per request (Cloud Logging understands this) ----
+app.use((req, res, next) => {
+  const t = Date.now();
+  res.on("finish", () => {
+    if (req.path === "/health" || req.path === "/ready") return;
+    console.log(JSON.stringify({ severity: res.statusCode >= 500 ? "ERROR" : "INFO", method: req.method, path: req.path,
+      status: res.statusCode, ms: Date.now() - t, user: req.user?.id }));
+  });
+  next();
+});
+
+const STAGING_NO_LIMITS = process.env.DISABLE_RATE_LIMITS === "true";   // load tests on a STAGING copy only. never in production
+app.use(rateLimit({ windowMs: 60_000, limit: 200, skip: () => STAGING_NO_LIMITS }));   // per IP
+
+// Health check never touches the database so Render / load balancers always get fast liveness responses.
+app.get("/health", (_req, res) => res.json({ ok: true, mode: runtimeMode.simulationMode ? "simulation" : runtimeMode.appEnv }));
+app.get("/ready", async (_req, res) => {
+  try { await pool.query("select 1"); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); }
+});
+
+app.use("/jobs", jobsRouter);   // protected by JOB_SECRET, not by login
+app.use("/pay/webhooks", payWebhookRouter);   // protected by HMAC signature / webhook secret
+
+// ---- App Check: only your real app may call the API (turn on with APPCHECK_ENFORCE=true) ----
+app.use(async (req, res, next) => {
+  if (process.env.APPCHECK_ENFORCE !== "true" || req.method === "OPTIONS") return next();
+  const t = req.header("X-Firebase-AppCheck");
+  if (!t) return res.status(401).json({ error: "App check required" });
+  try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed" }); }
+});
+
+app.use(authenticate);
+
+// ---- optional: staff screens only from known networks. ADMIN_IPS="1.2.3.4,5.6.7.8" ----
+const adminIps = (process.env.ADMIN_IPS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+const staffNetwork = (req: Request, res: Response, next: NextFunction) =>
+  adminIps.length === 0 || adminIps.includes(req.ip ?? "") ? next() : res.status(403).json({ error: "Not allowed from this network" });
+
+// ---- per-user limits (after login) ----
+const perUser = (limit: number) => rateLimit({
+  windowMs: 60_000, limit, validate: false, skip: () => STAGING_NO_LIMITS,
+  keyGenerator: (req) => (req as Request).user?.id ?? "anon",
+  message: { error: "Too many requests. Slow down." },
+});
+
+app.get("/me", (req, res) => res.json({ ...req.user, simulationMode: runtimeMode.simulationMode }));
+
+app.get("/wallet", async (req, res) => {
+  res.json(await getWalletSummary(req.user!.id));
+});
+
+// Super admin creates an agent account. The agent then registers with this email and verifies it.
+const createAgentHandler = async (req: Request, res: Response) => {
+  const body = z.object({
+    email: z.string().trim().email().max(120).transform(normalizeEmail),
+    phone: z.string().regex(/^\+251\d{9}$/).optional(),
+    fullName: z.string().min(2).max(80),
+  }).parse(req.body);
+  res.status(201).json({ agentId: await createStaffAccount(req.user!.id, { ...body, role: "agent" }, req.user!.role) });
+};
+app.post("/admin/agents", staffNetwork, requireRole("super_admin"), createAgentHandler);
+app.post("/super-admin/agents", staffNetwork, requireRole("super_admin"), createAgentHandler);
+
+// Super admin issues coins to an agent.
+const issueCoinsHandler = async (req: Request, res: Response) => {
+  const body = z.object({
+    agentId: z.string().uuid(),
+    amount: z.number().positive().multipleOf(0.01),
+    idempotencyKey: z.string().min(8).max(64),
+    note: z.string().max(200).optional(),
+  }).parse(req.body);
+  res.json(await issueCoins({ actorId: req.user!.id, actorRole: req.user!.role, ...body }));
+};
+app.post("/admin/issue-coins", staffNetwork, requireRole("super_admin"), issueCoinsHandler);
+app.post("/super-admin/issue-coins", staffNetwork, requireRole("super_admin"), issueCoinsHandler);
+
+// Super admin / sub-admin: freeze an account.
+app.post("/admin/freeze", staffNetwork, requireRole("super_admin", "sub_admin"), async (req, res) => {
+  const { userId, reason } = z.object({
+    userId: z.string().uuid(), reason: z.string().min(3).max(200),
+  }).parse(req.body);
+  await withTx(async (c) => {
+    const prev = await c.query("select status, role from users where id = $1 and role in ('agent','customer') for update", [userId]);
+    if (!prev.rowCount) throw new HttpError(404, "User not found");
+    await c.query("update users set status = 'frozen' where id = $1", [userId]);
+    await c.query("insert into audit_log(actor, action, details) values ($1,'freeze',$2)",
+      [req.user!.id, JSON.stringify({ userId, reason })]);
+    await logAdminAudit(c, {
+      actorId: req.user!.id,
+      actorRole: req.user!.role,
+      action: "freeze_user",
+      targetId: userId,
+      beforeState: { status: prev.rows[0].status, role: prev.rows[0].role },
+      afterState: { status: "frozen", reason },
+    });
+  });
+  res.json({ ok: true });
+});
+
+app.use("/pay", perUser(60), payRouter);
+app.use("/agent", perUser(120), requireRole("agent"), agentRouter);
+app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
+app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
+app.use("/ops/sports", staffNetwork, requireRole("super_admin", "sub_admin"), opsSportsRouter);
+app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
+app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
+app.use("/sub-admin/sports", staffNetwork, requireRole("super_admin", "sub_admin"), opsSportsRouter);
+app.use("/admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);
+app.use("/admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
+app.use("/super-admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);
+app.use("/super-admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
+app.use("/history", perUser(60), requireRole("customer"), historyRouter);
+app.use("/rg", perUser(30), requireRole("customer"), rgRouter);
+app.use("/sports", perUser(120), requireRole("customer"), sportsRouter);
+app.use("/games", perUser(240), requireRole("customer"), gamesRouter);
+
+app.use((_req, res) => res.status(404).json({ error: "Not found" }));
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  if (err instanceof z.ZodError) return res.status(400).json({ error: "Invalid input", issues: err.issues });
+  if (err instanceof SyntaxError && (err as any)?.status === 400) return res.status(400).json({ error: "Invalid JSON" });
+  console.error(JSON.stringify({ severity: "ERROR", message: String((err as any)?.stack ?? err) }));
+  // database asleep / connection dropped (for example Neon waking up): tell the browser to retry, not "server error"
+  if (isDbUnavailable(err)) return res.status(503).json({ error: "The database is waking up. Try again in a few seconds.", code: "DB_UNAVAILABLE" });
+  res.status(500).json({ error: "Server error" });
+});
+
+const port = Number(process.env.PORT) || 8080;
+const server = app.listen(port, "0.0.0.0", () => {
+  console.log(JSON.stringify({ severity: "INFO", message: `AKbet API listening on 0.0.0.0:${port}` }));
+});
+
+// Keep-alive longer than Render's reverse proxy timeout to prevent intermittent 502s.
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
+
+let shuttingDown = false;
+function shutdown(signal: string, exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(JSON.stringify({ severity: "INFO", message: `Shutting down (${signal})` }));
+  const forceTimer = setTimeout(() => {
+    console.error(JSON.stringify({ severity: "ERROR", message: "Forced exit after shutdown timeout" }));
+    process.exit(1);
+  }, 10_000);
+  forceTimer.unref();
+
+  server.close(() => {
+    pool.end()
+      .catch((e) => console.error(JSON.stringify({ severity: "ERROR", message: "Error closing pg pool", detail: String(e) })))
+      .finally(() => {
+        clearTimeout(forceTimer);
+        process.exit(exitCode);
+      });
+  });
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+process.on("unhandledRejection", (reason) => {
+  if (isDbUnavailable(reason)) {
+    console.warn(JSON.stringify({
+      severity: "WARNING",
+      message: "Transient database error in unhandledRejection",
+      detail: String((reason as any)?.message ?? reason),
+    }));
+    return;
+  }
+  console.error(JSON.stringify({ severity: "ERROR", message: "Unhandled rejection", detail: String((reason as any)?.stack ?? reason) }));
+});
+
+process.on("uncaughtException", (err) => {
+  if (isDbUnavailable(err)) {
+    console.warn(JSON.stringify({
+      severity: "WARNING",
+      message: "Transient database drop in uncaughtException (kept alive)",
+      detail: String(err?.message ?? err),
+    }));
+    return;
+  }
+  console.error(JSON.stringify({ severity: "ERROR", message: "Uncaught exception", detail: String(err?.stack ?? err) }));
+  shutdown("uncaughtException", 1);
+});

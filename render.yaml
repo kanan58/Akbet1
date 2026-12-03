@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: akbet-api
+    runtime: node
+    plan: starter
+    buildCommand: cd services/api && npm install --include=dev --workspaces=false && npm run build
+    startCommand: cd services/api && npm run migrate && npm run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: production
+      - key: SIMULATION_MODE
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: GOOGLE_CLOUD_PROJECT
+        value: fir-machine-ee799
+      - key: STORAGE_BUCKET
+        value: fir-machine-ee799.firebasestorage.app
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /etc/secrets/firebase-sa.json
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: APPCHECK_ENFORCE
+        value: "false"
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "true"
+      - key: DB_POOL
+        value: "10"
+      - key: ODDS_API_KEY
+        sync: false
+      - key: JOB_SECRET
+        sync: false

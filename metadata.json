@@ -1,0 +1,6 @@
+{
+  "name": "AKbet",
+  "description": "Sports betting, instant casino games, and agent wallet platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

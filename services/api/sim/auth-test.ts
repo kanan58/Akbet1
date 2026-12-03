@@ -1,0 +1,50 @@
+// Checks email-verification rules, runtime SIMULATION_MODE isolation, startup env diagnostics, and CORS rules. Run: npm run test:auth
+import { gate, normalizeEmail } from "../src/authGate.ts";
+import { assertSafeRuntimeMode } from "../src/mode.ts";
+import { inspectStartupEnv } from "../src/env.ts";
+import { parseOrigins } from "../src/cors.ts";
+
+let fails = 0;
+const ok = (name: string, cond: boolean) => { console.log((cond ? "PASS " : "FAIL ") + name); if (!cond) fails++; };
+
+ok("email is trimmed and lower-cased", normalizeEmail("  Abebe@Example.COM ") === "abebe@example.com");
+for (const role of ["customer", "agent", "sub_admin", "super_admin"])
+  ok(`verified ${role} is allowed`, gate(role, true, true) === null && gate(role, true, false) === null);
+ok("unverified customer is blocked by default", gate("customer", false, true)?.code === "EMAIL_NOT_VERIFIED");
+ok("unverified customer allowed only when verification is switched off", gate("customer", false, false) === null);
+for (const role of ["agent", "sub_admin", "super_admin"]) {
+  ok(`unverified ${role} is ALWAYS blocked (verification on)`, gate(role, false, true)?.status === 403);
+  ok(`unverified ${role} is ALWAYS blocked (verification off)`, gate(role, false, false)?.status === 403);
+}
+
+// SIMULATION_MODE isolation checks
+let blockedSimInProd = false;
+try { assertSafeRuntimeMode({ APP_ENV: "production", SIMULATION_MODE: "true" }); } catch { blockedSimInProd = true; }
+ok("SIMULATION_MODE=true refused in APP_ENV=production", blockedSimInProd);
+
+let blockedRateBypassInProd = false;
+try { assertSafeRuntimeMode({ NODE_ENV: "production", DISABLE_RATE_LIMITS: "true" }); } catch { blockedRateBypassInProd = true; }
+ok("DISABLE_RATE_LIMITS=true refused in production", blockedRateBypassInProd);
+
+let blockedUnverifiedInProd = false;
+try { assertSafeRuntimeMode({ APP_ENV: "production", REQUIRE_EMAIL_VERIFICATION: "false" }); } catch { blockedUnverifiedInProd = true; }
+ok("REQUIRE_EMAIL_VERIFICATION=false refused in production", blockedUnverifiedInProd);
+
+const stagingSim = assertSafeRuntimeMode({ APP_ENV: "staging", NODE_ENV: "production", SIMULATION_MODE: "true" });
+ok("SIMULATION_MODE=true allowed in APP_ENV=staging", stagingSim.appEnv === "staging" && stagingSim.simulationMode === true);
+
+const prodMode = assertSafeRuntimeMode({ APP_ENV: "production", SIMULATION_MODE: "false" });
+ok("production mode runs with simulationMode=false", prodMode.appEnv === "production" && prodMode.simulationMode === false);
+
+// Startup env diagnostics
+const badEnv = inspectStartupEnv({ DIRECT_URL: "postgresql://u:p@ep-cool-pooler.us-east-2.aws.neon.tech/neondb" }, "production");
+ok("missing DATABASE_URL reported as error", badEnv.errors.some((e) => e.includes("DATABASE_URL")));
+ok("DIRECT_URL with -pooler reported as error", badEnv.errors.some((e) => e.includes("DIRECT_URL")));
+
+// CORS checks
+const cors = parseOrigins("https://akbet.vercel.app,https://akbet-*.vercel.app");
+ok("CORS matches exact origin", cors.test("https://akbet.vercel.app"));
+ok("CORS matches single-label wildcard origin", cors.test("https://akbet-preview.vercel.app"));
+ok("CORS blocks foreign origin", !cors.test("https://evil.example.com"));
+
+process.exit(fails ? 1 : 0);
