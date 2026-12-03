@@ -18,9 +18,9 @@ services:
       - key: DIRECT_URL
         sync: false
       - key: GOOGLE_CLOUD_PROJECT
-        value: fir-machine-ee799
+        value: akbet-7927c
       - key: STORAGE_BUCKET
-        value: fir-machine-ee799.firebasestorage.app
+        value: akbet-7927c.firebasestorage.app
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-sa.json
       - key: ALLOWED_ORIGINS
@@ -31,6 +31,10 @@ services:
         value: "true"
       - key: DB_POOL
         value: "10"
+      - key: AUTO_RELEASE_MAX_ETB
+        value: "5000"
+      - key: SMS_WEBHOOK_SECRET
+        sync: false
       - key: ODDS_API_KEY
         sync: false
       - key: JOB_SECRET

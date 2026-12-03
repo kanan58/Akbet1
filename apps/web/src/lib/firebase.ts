@@ -3,7 +3,7 @@ import { getAnalytics, isSupported } from "firebase/analytics";
 import { getStorage } from "firebase/storage";
 import { initializeAppCheck, ReCaptchaV3Provider, getToken } from "firebase/app-check";
 import { getAuth } from "firebase/auth";
-import { RETRY_DELAYS, httpErrorMessage, isRetryableStatus, resolveApiUrl } from "./apiConfig";
+import { RETRY_DELAYS, httpErrorMessage, isLoopbackMismatch, isRetryableStatus, resolveApiUrl } from "./apiConfig";
 
 // Web config is public by design. Protect it with App Check and by
 // restricting the API key to your domains in Google Cloud Console.
@@ -58,7 +58,7 @@ export const API_CONFIGURED = API_URL.length > 0;
 if (resolved.warning && typeof window !== "undefined") console.warn("[AKbet] " + resolved.warning);
 
 // Wake the API up as soon as any page loads (free hosts sleep). "no-cors" = no preflight, nothing to read, nothing to fail on.
-if (typeof window !== "undefined" && API_CONFIGURED) {
+if (typeof window !== "undefined" && API_CONFIGURED && !isLoopbackMismatch(API_URL, window.location.hostname)) {
   fetch(API_URL + "/health", { mode: "no-cors", cache: "no-store" }).catch(() => {});
 }
 
@@ -71,10 +71,11 @@ export const wakingStore = {
   get: () => waking,
 };
 
-const fail = (message: string, code: string, status = 0): never => {
+const fail = (message: string, code: string, status = 0, target?: string): never => {
   const err: any = new Error(message);
   err.code = code;
   err.status = status;
+  if (target) err.target = target;
   throw err;
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -87,6 +88,14 @@ const GET_TIMEOUT_MS = 20_000;
 //    because a repeated bet or payment could be charged twice.
 export async function api(path: string, init: RequestInit = {}) {
   if (!API_CONFIGURED) fail("The server address is not set (NEXT_PUBLIC_API_URL is missing).", "API_NOT_CONFIGURED");
+  if (typeof window !== "undefined" && isLoopbackMismatch(API_URL, window.location.hostname)) {
+    fail(
+      `This deployment points to ${API_URL}. Set NEXT_PUBLIC_API_URL to your Render API URL and redeploy.`,
+      "API_MISCONFIGURED",
+      0,
+      API_URL,
+    );
+  }
   const idempotent = ["GET", "HEAD"].includes((init.method ?? "GET").toUpperCase());
   await auth.authStateReady();
   const user = auth.currentUser;
@@ -128,12 +137,18 @@ export async function api(path: string, init: RequestInit = {}) {
         await sleep(RETRY_DELAYS[attempt++]);
         continue;
       }
-      if (!res) return fail("Cannot reach the server. Check your connection and try again.", "NETWORK");
+      if (!res) {
+        const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+        if (offline) return fail("No internet connection. Check your connection and try again.", "NETWORK");
+        const originHint = typeof window !== "undefined" ? ` (origin: ${window.location.origin})` : "";
+        return fail(`Cannot reach the API server at ${API_URL}${originHint}.`, "API_UNAVAILABLE", 0, API_URL);
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const err: any = new Error(httpErrorMessage(res.status, body.error));
         err.code = body.code ?? (isRetryableStatus(res.status) ? "SERVER_UNAVAILABLE" : undefined);   // for example EMAIL_NOT_VERIFIED
         err.status = res.status;
+        err.target = API_URL;
         throw err;
       }
       return res.json();

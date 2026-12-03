@@ -42,8 +42,8 @@ app.use((_req, res, next) => {
 });
 
 // ---- CORS: only your own website(s). The API uses "Authorization: Bearer" tokens, not cookies, so no credentials mode is needed. ----
-// ALLOWED_ORIGINS="https://akbet-nine.vercel.app,https://akbet-*-kalanikunj.vercel.app"   (see src/cors.ts for the rules)
-const origins = parseOrigins(process.env.ALLOWED_ORIGINS ?? "http://localhost:3000");
+// ALLOWED_ORIGINS="https://akbet1.vercel.app,https://akbet1-*.vercel.app"   (see src/cors.ts for the rules)
+const origins = parseOrigins(process.env.ALLOWED_ORIGINS?.trim() || "http://localhost:3000");
 origins.warnings.forEach((w) => console.warn(JSON.stringify({ severity: "WARNING", message: "ALLOWED_ORIGINS: " + w })));
 console.log(JSON.stringify({ severity: "INFO", message: "CORS allows", exact: origins.exact, patterns: origins.patterns }));
 const rejectedSeen = new Set<string>();

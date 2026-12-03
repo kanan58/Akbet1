@@ -53,8 +53,8 @@ export function inspectStartupEnv(
     warnings.push("GOOGLE_CLOUD_PROJECT is not set; using default project ID fallback");
   }
 
-  if (!env.ALLOWED_ORIGINS?.trim() && appEnv === "production") {
-    warnings.push("ALLOWED_ORIGINS is not set in production; only http://localhost:3000 is allowed by default");
+  if (!env.ALLOWED_ORIGINS?.trim() && (appEnv === "production" || appEnv === "staging")) {
+    warnings.push(`ALLOWED_ORIGINS is not set in ${appEnv}; only http://localhost:3000 is allowed by default`);
   }
 
   if (!env.JOB_SECRET?.trim()) {

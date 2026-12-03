@@ -18,6 +18,22 @@ export function normalizeApiUrl(raw: string | undefined | null): string {
 
 export interface ApiUrl { url: string; source: "env" | "fallback"; warning?: string }
 
+export function isLoopbackOrigin(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+export function isLoopbackMismatch(apiUrl: string, browserHostname?: string): boolean {
+  if (!browserHostname) return false;
+  const host = browserHostname.toLowerCase();
+  const browserIsLocal = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  return !browserIsLocal && isLoopbackOrigin(apiUrl);
+}
+
 export function resolveApiUrl(raw: string | undefined | null, production: boolean): ApiUrl {
   const url = normalizeApiUrl(raw);
   if (url) {

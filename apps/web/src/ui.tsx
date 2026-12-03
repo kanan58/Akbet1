@@ -96,7 +96,7 @@ export function LangSwitch() {
 }
 
 // ---------- login guard ----------
-type GuardError = { message: string; code?: string; status?: number } | null;
+type GuardError = { message: string; code?: string; status?: number; target?: string } | null;
 let guardError: GuardError = null;
 const guardSubs = new Set<() => void>();
 const setGuardError = (e: GuardError) => { guardError = e; guardSubs.forEach((f) => f()); };
@@ -123,7 +123,7 @@ export function useGuard(allowed: string[]) {
         if (!alive) return;
         if (e?.code === "EMAIL_NOT_VERIFIED") return router.replace("/");
         if (e?.status === 401) { try { await auth.signOut(); } catch {} if (alive) router.replace("/"); return; }
-        setGuardError({ message: e?.message || "Request failed", code: e?.code, status: e?.status });
+        setGuardError({ message: e?.message || "Request failed", code: e?.code, status: e?.status, target: e?.target });
       }
     })();
     return () => { alive = false; setGuardError(null); };
@@ -168,8 +168,9 @@ export function GuardBanner() {
       <div className="card" style={{ width: "100%", maxWidth: 420 }}>
         <h2>{g.title}</h2>
         <p className="err">{friendly(e, lang)}</p>
-        <button className="btn block" onClick={() => { setGuardError(null); guardRetrySubs.forEach((f) => f()); }}>{g.retry}</button>
-        <button className="btn block ghost" style={{ marginTop: 8 }} onClick={logout}>{t("logout")}</button>
+        {e.target && <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>API: {e.target}</p>}
+        <button type="button" className="btn block" onClick={() => { setGuardError(null); guardRetrySubs.forEach((f) => f()); }}>{g.retry}</button>
+        <button type="button" className="btn block ghost" style={{ marginTop: 8 }} onClick={logout}>{t("logout")}</button>
       </div>
     </div>
   );

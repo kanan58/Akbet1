@@ -3,7 +3,7 @@
 export type Lang = "en" | "am";
 export type MsgKey =
   | "badCreds" | "emailInUse" | "badEmail" | "weakPw" | "emptyPw" | "mismatch" | "tooMany"
-  | "network" | "disabled" | "notAllowed" | "notVerified" | "sessionExpired" | "serverBusy" | "generic";
+  | "network" | "apiUnavailable" | "apiMisconfigured" | "disabled" | "notAllowed" | "notVerified" | "sessionExpired" | "serverBusy" | "generic";
 
 export const MSG: Record<Lang, Record<MsgKey, string>> = {
   en: {
@@ -15,6 +15,8 @@ export const MSG: Record<Lang, Record<MsgKey, string>> = {
     mismatch: "The two passwords do not match.",
     tooMany: "Too many tries. Wait a few minutes and try again.",
     network: "No connection. Check your internet and try again.",
+    apiUnavailable: "Cannot reach the game server right now. Check that the API service is awake, NEXT_PUBLIC_API_URL is correct, and this domain is allowed in CORS.",
+    apiMisconfigured: "This site is pointing to a local server (localhost). Set NEXT_PUBLIC_API_URL to your deployed Render API URL and redeploy.",
     disabled: "This account has been disabled. Contact support.",
     notAllowed: "Email sign-in is not turned on yet. Contact the site owner.",
     notVerified: "Your email is not verified yet. Open the link in your email first.",
@@ -31,6 +33,8 @@ export const MSG: Record<Lang, Record<MsgKey, string>> = {
     mismatch: "ሁለቱ የይለፍ ቃሎች አይመሳሰሉም።",
     tooMany: "በጣም ብዙ ሙከራ። ጥቂት ደቂቃ ቆይተው ይሞክሩ።",
     network: "ግንኙነት የለም። ኢንተርኔትዎን ይፈትሹና እንደገና ይሞክሩ።",
+    apiUnavailable: "የጨዋታውን አገልጋይ ማግኘት አልተቻለም። የAPI አገልጋዩ መነሳቱን፣ NEXT_PUBLIC_API_URL ትክክል መሆኑን እና ይህ ድረ-ገጽ በCORS መፈቀዱን ያረጋግጡ።",
+    apiMisconfigured: "ይህ ድረ-ገጽ አሁንም localhost ላይ ተዋቅሯል። NEXT_PUBLIC_API_URL ወደ Render API አድራሻ ቀይረው እንደገና ያስጀምሩ።",
     disabled: "ይህ መለያ ታግዷል። ድጋፍን ያነጋግሩ።",
     notAllowed: "በኢሜይል መግባት ገና አልተከፈተም። የድረ-ገጹን ባለቤት ያነጋግሩ።",
     notVerified: "ኢሜይልዎ ገና አልተረጋገጠም። መጀመሪያ በኢሜይልዎ ያለውን ሊንክ ይክፈቱ።",
@@ -70,6 +74,8 @@ export function friendly(e: any, lang: Lang): string {
   // codes from src/lib/firebase.ts (api) and the server: translated so Amharic users do not get English
   if (code === "TOKEN_INVALID" || code === "TOKEN_MISSING" || code === "NOT_SIGNED_IN") return MSG[lang].sessionExpired;
   if (code === "NETWORK") return MSG[lang].network;
+  if (code === "API_MISCONFIGURED") return MSG[lang].apiMisconfigured;
+  if (code === "API_UNAVAILABLE") return MSG[lang].apiUnavailable;
   if (code === "SERVER_UNAVAILABLE" || code === "AUTH_UNAVAILABLE" || code === "DB_UNAVAILABLE") return MSG[lang].serverBusy;
   return typeof e?.message === "string" && e.message ? e.message : MSG[lang].generic;
 }
