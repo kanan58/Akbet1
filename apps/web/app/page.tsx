@@ -83,7 +83,7 @@ export default function Login() {
       if (problems.length) { setIssues(problems); throw { code: "app/config", message: problems.join(" ") }; }
       await fn();
     } catch (e: any) {
-      console.error("[AKbet] login flow failed:", e?.code, e?.message, e);
+      console.warn("[AKbet] login flow failed:", e?.code, e?.message, e);
       setNote({ ok: false, text: e?.code === "app/config" ? e.message : await explainError(e, lang) });
     }
     setBusy(false);
