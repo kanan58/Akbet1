@@ -1,41 +1,43 @@
 # AKbet
 
-## 1. Firebase (project: fir-machine-ee799)
-    npm install -g firebase-tools
-    firebase login
-    firebase init        # choose Hosting; keep existing firebase.json
+## Deployment overview
+- **Web** (`apps/web`): Next.js static export on **Cloudflare Pages** (output folder `out`).
+- **API** (`services/api`): Express on **Render** (`render.yaml`). Migrations `db/migrations/*.sql` run on every start with `DIRECT_URL`.
+- **Database:** **Neon** PostgreSQL. `DATABASE_URL` = pooled string (host has `-pooler`), `DIRECT_URL` = direct string.
+- **Login and file storage:** **Firebase** project `akbet-7927c` (Email/Password).
+- Step-by-step: `docs/DEPLOY.md`. Variable names: `.env.example`, `apps/web/.env.example`, `services/api/.env.example`.
+- Secrets (database URLs, service-account key, webhook and job secrets) live only in the Render and Cloudflare dashboards, never in Git.
+
+## 1. Firebase (project: akbet-7927c)
 In Firebase Console: Authentication > Sign-in method > enable **Email/Password** (leave Phone off).
-Add your domain under Authentication > Settings > Authorized domains.
+Add your Cloudflare domains (`<project>.pages.dev` and your custom domain) under Authentication > Settings > Authorized domains.
+Restrict the web API key to those domains in Google Cloud Console.
 
 ## 2. Database
-Create a Cloud SQL (Postgres) database and run `db/migrations/001_init.sql`.
-Add the first super admin:
+Create a Neon project. Migrations run automatically when the API starts (`npm run migrate` uses `DIRECT_URL`).
+After the first start, add the first super admin:
     insert into users(email, role, full_name) values ('you@example.com','super_admin','Owner');
 (use lower-case. Then register in the app with that exact email and confirm it from the email we send; you become the super admin.)
 
 ## 3. API (services/api)
     npm install
-    export DATABASE_URL=postgres://...
-    export GOOGLE_CLOUD_PROJECT=fir-machine-ee799
+    cp .env.example .env         # fill DATABASE_URL, DIRECT_URL, GOOGLE_CLOUD_PROJECT=akbet-7927c, ALLOWED_ORIGINS
+    npm run migrate
     npm run dev
-Deploy: `gcloud run deploy akbet-api --source services/api --project fir-machine-ee799`
+Deploy: Render Blueprint from `render.yaml` (see `docs/DEPLOY.md`).
 
 ## 4. Web (apps/web)
-    cp .env.example .env.local   # put your API URL
+    cp .env.example .env.local   # put your API URL and Firebase web config
     npm install
     npm run dev
-Firebase config is in `apps/web/src/lib/firebase.ts`.
+Firebase config comes only from `NEXT_PUBLIC_FIREBASE_*` variables (see `apps/web/src/lib/firebase.ts`); there are no built-in defaults.
 
-## 5. Test deploy on Vercel (from GitHub)
-1. Push this folder to a GitHub repo.
-2. Vercel > Add New > Project > import the repo.
-3. Set **Root Directory** to `apps/web` (Framework: Next.js is detected).
-4. Add environment variable `NEXT_PUBLIC_API_URL` = your Cloud Run API URL.
-5. Deploy, then copy your Vercel domain (for example akbet.vercel.app) into
-   Firebase Console > Authentication > Settings > Authorized domains.
-   Sign-in, verification and password-reset emails will not work until this is done.
-6. Also add the Vercel domain to the API key restrictions in Google Cloud Console.
-Every push to GitHub then creates a new preview deployment.
+## 5. Deploy the web on Cloudflare Pages (from GitHub)
+1. Cloudflare > Workers & Pages > Create > Pages > connect this GitHub repo (branch `main`).
+2. Root directory `apps/web`, build command `npm install && npm run build`, output directory `out`.
+3. Add the `NEXT_PUBLIC_*` variables from `apps/web/.env.example` as BUILD variables (Production and Preview), plus `NODE_VERSION=22`.
+4. Deploy, then add the Pages domain to Firebase Authorized domains and to the API's `ALLOWED_ORIGINS` on Render.
+`NEXT_PUBLIC_*` values are baked in at build time: after changing one, redeploy.
 
 ## 6. Games (Phase 1b)
 - Run `db/migrations/002_games.sql` after 001.
@@ -49,8 +51,8 @@ Every push to GitHub then creates a new preview deployment.
 - Run `db/migrations/003_payments.sql`.
 - Deploy Storage rules: `firebase deploy --only storage` (customers can upload only to their own folder, images under 5 MB, nobody can read from the app).
 - In Firebase Console > Storage: click "Get started" first to create the bucket.
-- Cloud Run service account needs two roles: **Storage Object Admin** (read slips) and **Service Account Token Creator** (signs the 10-minute slip links for agents).
-- Optional env var: `STORAGE_BUCKET` (default fir-machine-ee799.firebasestorage.app).
+- The Firebase service account (Render Secret File `firebase-sa.json`) needs two roles: **Storage Object Admin** (read slips) and **Service Account Token Creator** (signs the 10-minute slip links for agents).
+- Optional env var: `STORAGE_BUCKET` (default `<GOOGLE_CLOUD_PROJECT>.firebasestorage.app`).
 - Pages: `/wallet` (customer), `/agent` (agent). Create an agent with POST /admin/agents, then issue coins with POST /admin/issue-coins.
 - API for monitoring: GET /ops/alerts, POST /ops/alerts/:id/resolve, GET /ops/reconciliation?day=YYYY-MM-DD (sub-admins and super admin).
 
@@ -90,8 +92,8 @@ Run `db/migrations/006_email_auth.sql` (adds `users.email`, makes `phone` option
 **New environment variables** (all existing names are unchanged)
 | Name | Where | Default | Meaning |
 |---|---|---|---|
-| `REQUIRE_EMAIL_VERIFICATION` | API (Cloud Run) | `true` | `false` lets unverified CUSTOMERS in. Use on a staging copy only. Staff are never exempt. |
-| `NEXT_PUBLIC_APP_MODE` | Web (Vercel) | empty | `staging` shows a "TEST MODE - play money only" banner on every page. |
+| `REQUIRE_EMAIL_VERIFICATION` | API (Render) | `true` | `false` lets unverified CUSTOMERS in. Use on a staging copy only. Staff are never exempt. |
+| `NEXT_PUBLIC_APP_MODE` | Web (Cloudflare Pages) | empty | `staging` shows a "TEST MODE - play money only" banner on every page. |
 
 `NEXT_PUBLIC_APP_MODE=staging` is only a visible label. Real protection for a test site is a separate Firebase/Google Cloud project and database with no real agents or bank accounts.
 

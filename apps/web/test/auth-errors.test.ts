@@ -13,7 +13,7 @@ ok("short password rejected", passwordProblem("abc12") === "weakPw");
 ok("no number rejected", passwordProblem("abcdefghij") === "weakPw");
 ok("no letter rejected", passwordProblem("12345678") === "weakPw");
 ok("good password accepted", passwordProblem("birr2026x") === null);
-ok("Amharic letters count as letters", passwordProblem("\u12a2\u1275\u12ee\u1335\u12eb2026") === null);
+ok("Amharic letters count as letters", passwordProblem("ኢትዮጵያ2026") === null);
 
 ok("wrong password and unknown user look the same", errorKey("auth/wrong-password") === errorKey("auth/user-not-found") && errorKey("auth/invalid-credential") === "badCreds");
 ok("duplicate email", errorKey("auth/email-already-in-use") === "emailInUse");

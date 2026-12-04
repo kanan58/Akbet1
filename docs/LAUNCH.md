@@ -16,19 +16,19 @@ Read top to bottom. Do not skip section 0.
 - Browsing is cached for 10 seconds per server, so most of that load never reaches the database. The database mostly sees bets, deposits and logins.
 
 ## 2. Setup
-**Region:** pick a Google Cloud region close to Ethiopian users and test the delay from a real Ethiopian phone (africa-south1 and me-central1 are candidates).
+**Hosting:** web on Cloudflare Pages, API on Render (paid plan so it never sleeps), database on Neon, login on Firebase (`akbet-7927c`). Pick the Render and Neon regions closest to Ethiopian users and test the delay from a real Ethiopian phone.
 
-**Cloud SQL (Postgres):** high availability (regional), automatic daily backups, point-in-time recovery on, 14+ days kept, private IP or the Cloud SQL connector. Start with 2 vCPU / 8 GB and watch CPU.
-Connections: Cloud Run instances x `DB_POOL` (default 10) must stay below the database `max_connections`. Defaults give at most 10 x 10 = 100.
+**Neon (Postgres):** pooled string (`-pooler`) as `DATABASE_URL`, direct string as `DIRECT_URL`. Turn on backups / point-in-time restore for your plan. Use a SEPARATE Neon branch or project for staging and previews.
+Connections: Render instances x `DB_POOL` (default 10) must stay below the connection limit of your Neon plan.
 
-**Migrations:** `cd services/api && DATABASE_URL=... npm run migrate`
+**Migrations:** run automatically on every API start (`npm run migrate` with `DIRECT_URL`, advisory-locked). Manual run: `cd services/api && DIRECT_URL=... npm run migrate`
 (If you ran files 001-005 by hand: `npm run migrate -- --baseline=005_responsible.sql` once. Migration 006 then switches the database to email login.)
 
-**Secrets (Secret Manager):** `DATABASE_URL`, `ODDS_API_KEY`, `JOB_SECRET`. Never put them in GitHub.
+**Secrets:** `DATABASE_URL`, `DIRECT_URL`, `ODDS_API_KEY`, `JOB_SECRET`, `SMS_WEBHOOK_SECRET` and the service-account file `firebase-sa.json` go only into Render's environment / Secret Files. Never put them in GitHub.
 
-**Cloud Run API:** min 2 instances (no cold start in the evening), max 10, concurrency 80, 1 CPU, 512 MB, timeout 30 s. The GitHub Action in `.github/workflows/ci.yml` does this. Set GitHub variables `GCP_REGION`, `CLOUDSQL_INSTANCE`, `ALLOWED_ORIGINS` and secret `GCP_SA_KEY` (a deploy-only service account key).
+**API on Render:** see `render.yaml` and `docs/DEPLOY.md`. Set `ALLOWED_ORIGINS` to your exact site origin(s). Use `TRUST_PROXY_HOPS=2` only if the API's DNS record is proxied by Cloudflare.
 
-**Web:** Vercel, root directory `apps/web`, env `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`.
+**Web on Cloudflare Pages:** root directory `apps/web`, output `out`, `NEXT_PUBLIC_*` build variables from `apps/web/.env.example`.
 
 **Firebase:** Email/Password sign-in on (Phone off), authorised domains set, Storage rules deployed, **App Check** on (register the web app with reCAPTCHA v3, then set `APPCHECK_ENFORCE=true` on the API). Restrict the web API key to your domains in Google Cloud Console. Emails: Firebase sends verification and password-reset emails from its own address and has sending limits (check the current Firebase documentation). Before launch customise the templates and set up your own sender domain/SMTP under Authentication > Templates so the emails do not land in spam. Set `REQUIRE_EMAIL_VERIFICATION=true` and keep it that way in production.
 
@@ -39,15 +39,16 @@ Connections: Cloud Run instances x `DB_POOL` (default 10) must stay below the da
 - [ ] `DISABLE_RATE_LIMITS` is NOT set
 - [ ] Super admin and sub-admin accounts use long unique passwords and a protected email inbox (turn on 2-step login for that mailbox); email/password is weaker than the old SMS code, so also check Firebase's multi-factor options and consider `ADMIN_IPS` for staff screens
 - [ ] Only 1 super admin; sub-admins cannot move coins (already enforced)
-- [ ] No service account files in GitHub; GitHub repo private; 2-step login on GitHub, Google and Vercel accounts
-- [ ] Cloud Run service account has only: Cloud SQL Client, Storage Object Admin (slips bucket), Service Account Token Creator, Secret Accessor
-- [ ] Database not reachable from the internet
+- [ ] No service account files in GitHub; GitHub repo private; 2-step login on GitHub, Google, Cloudflare, Render and Neon accounts
+- [ ] The Firebase service account has only: Storage Object Admin (slips bucket) and Service Account Token Creator
+- [ ] `JOB_SECRET` and `SMS_WEBHOOK_SECRET` are long random values (`openssl rand -hex 32`) and different from each other
+- [ ] Neon: strong unique password (rotate it if it was ever shared); staging uses its own branch
 - [ ] Dependabot or `npm audit` run before launch
 - [ ] Pay for one independent security test (login, wallet, agent flows) before real money
 
-## 4. Monitoring (Cloud Monitoring)
+## 4. Monitoring (Render + an uptime service)
 - Uptime check on `/ready` every minute, alert by SMS/email/Telegram
-- Alerts: 5xx errors above 1% for 5 min, p95 latency above 1.5 s, Cloud SQL CPU above 75% for 10 min, connections above 80%, disk above 80%
+- Alerts: 5xx errors above 1% for 5 min, p95 latency above 1.5 s, Neon compute above 75% for 10 min, connections above 80%, disk above 80%
 - Budget alerts at 50%, 80%, 100% of your monthly budget (watch the odds feed and email sending)
 - Log-based alert on `severity=ERROR`
 - In the app, every morning: Admin > Daily > **Check ledger** (must pass) and look at Alerts
@@ -59,10 +60,10 @@ Connections: Cloud Run instances x `DB_POOL` (default 10) must stay below the da
 - Ledger rows can never be edited or deleted (database trigger). Mistakes are fixed with new entries.
 
 ## 6. Load test (staging copy only)
-1. Make a second Google Cloud project + database + API as "staging". Set `DISABLE_RATE_LIMITS=true` there only.
+1. Make a second Firebase project + Neon branch + Render service as "staging". Set `DISABLE_RATE_LIMITS=true` there only.
 2. Create 20+ test customers (use real inboxes you control, or set `REQUIRE_EMAIL_VERIFICATION=false` on staging) with test coins, and get their Firebase ID tokens (valid 1 hour).
 3. `k6 run -e BASE_URL=https://STAGING-API -e TOKENS=tok1,tok2,... loadtest/k6.js`
-4. Pass = under 1% errors and p95 under 0.8 s at 2,500 users. If it fails: raise Cloud Run max instances, Cloud SQL size, or cache time.
+4. Pass = under 1% errors and p95 under 0.8 s at 2,500 users. If it fails: add Render instances, raise the Neon compute size, or cache time.
 
 ## 7. Daily operations
 - Morning: ledger check, alerts, agent reconciliation (Admin > Daily). Compare each agent's coins with their bank/Telebirr.

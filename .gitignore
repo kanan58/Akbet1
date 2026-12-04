@@ -1,9 +1,25 @@
+# dependencies / build output
 node_modules
 .next
 dist
 out
+*.tsbuildinfo
+next-env.d.ts
+
+# environment files (only *.example files are committed)
 .env
-.env.local
-.env.*.local
-*.json.key
+.env.*
+!.env.example
+.dev.vars
+.wrangler
+
+# secrets and keys: never commit
+firebase-sa.json
+*-firebase-adminsdk-*.json
 serviceAccount*.json
+service-account*.json
+*.json.key
+*.pem
+*.p12
+*.key
+.vercel

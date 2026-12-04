@@ -37,30 +37,30 @@ export const MSG: Record<Lang, Record<MsgKey, string>> = {
     generic: "Something went wrong. Please try again.",
   },
   am: {
-    badCreds: "\u12a2\u121c\u12ed\u120d \u12c8\u12ed\u121d \u12e8\u12ed\u1208\u134d \u1243\u120d \u1275\u12ad\u12ad\u120d \u12a0\u12ed\u12f0\u1208\u121d\u1362",
-    emailInUse: "\u12ed\u1205 \u12a2\u121c\u12ed\u120d \u12a0\u1235\u1240\u12f5\u121e \u1218\u1208\u12eb \u12a0\u1208\u12cd\u1362 \u12ed\u130d\u1261 \u12c8\u12ed\u121d \u12e8\u12ed\u1208\u134d \u1243\u120d\u12ce\u1295 \u12ed\u1240\u12ed\u1229\u1362",
-    badEmail: "\u1275\u12ad\u12ad\u1208\u129b \u12a2\u121c\u12ed\u120d \u12eb\u1235\u1308\u1261\u1362",
-    weakPw: "\u12e8\u12ed\u1208\u134d \u1243\u120d \u1262\u12eb\u1295\u1235 8 \u1241\u121d\u134a \u1206\u1296 \u134a\u12f0\u120d\u1293 \u1241\u1325\u122d \u1218\u12eb\u12dd \u12a0\u1208\u1260\u1275\u1362",
-    emptyPw: "\u12e8\u12ed\u1208\u134d \u1243\u120d\u12ce\u1295 \u12eb\u1235\u1308\u1261\u1362",
-    mismatch: "\u1201\u1208\u1271 \u12e8\u12ed\u1208\u134d \u1243\u120e\u127d \u12a0\u12ed\u1218\u1233\u1230\u1209\u121d\u1362",
-    tooMany: "\u1260\u1323\u121d \u1265\u12d9 \u1219\u12a8\u122b\u1362 \u1325\u1242\u1275 \u12f0\u1242\u1243 \u1246\u12ed\u1270\u12cd \u12ed\u121e\u12ad\u1229\u1362",
-    network: "\u130d\u1295\u1299\u1290\u1275 \u12e8\u1208\u121d\u1362 \u12a2\u1295\u1270\u122d\u1294\u1275\u12ce\u1295 \u12ed\u1348\u1275\u1239\u1293 \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362",
-    authNetwork: "\u1218\u1223\u122a\u12eb\u12ce \u12a8\u12a2\u1295\u1270\u122d\u1294\u1275 \u130b\u122d \u12e8\u1270\u1308\u1293\u1298 \u1262\u1218\u1235\u120d\u121d \u12e8\u1218\u130d\u1262\u12eb \u12a0\u1308\u120d\u130d\u120e\u1271 (Google/Firebase) \u120a\u12f0\u1228\u1235\u1260\u1275 \u12a0\u120d\u127b\u1208\u121d\u1362 \u120c\u120b \u12a0\u12cd\u1273\u1228 \u1218\u1228\u1265 \u12ed\u121e\u12ad\u1229\u1363 VPN \u12c8\u12ed\u121d \u121b\u1235\u1273\u12c8\u1242\u12eb \u121b\u1308\u1303 \u12eb\u1325\u1349\u1362",
-    authBlocked: "\u12a0\u1233\u123d\u12ce \u12c8\u12ed\u121d \u12a0\u12cd\u1273\u1228 \u1218\u1228\u1265\u12ce \u12e8Google \u1218\u130d\u1262\u12eb \u12a0\u1308\u120d\u130b\u12ee\u127d\u1295 (googleapis.com) \u12a5\u12eb\u1308\u12f0 \u1290\u12cd\u1362 \u121b\u1235\u1273\u12c8\u1242\u12eb \u121b\u1308\u1303\u1363 VPN \u12c8\u12ed\u121d \u12e8\u130d\u120d DNS \u12eb\u1325\u1349\u1363 \u12c8\u12ed\u121d \u120c\u120b \u12a0\u12cd\u1273\u1228 \u1218\u1228\u1265 \u12ed\u121e\u12ad\u1229\u1362",
-    firebaseConfig: "Firebase \u12e8\u12da\u1205\u1295 \u12f5\u1228-\u1308\u133d \u1245\u1295\u1265\u122d (API key\u1363 \u12e8\u1270\u1348\u1240\u12f0 \u12f6\u121c\u12ed\u1295 \u12c8\u12ed\u121d app ID) \u12a0\u120d\u1270\u1240\u1260\u1208\u121d\u1362 \u12e8NEXT_PUBLIC_FIREBASE_* \u1270\u1208\u12cb\u12cb\u132e\u127d\u1295 \u12a5\u1293 \u12e8\u1270\u1348\u1240\u12f1 \u12f6\u121c\u12ed\u1296\u127d\u1295 \u12eb\u1228\u130b\u130d\u1321\u1362",
-    appCheck: "Firebase App Check \u12ed\u1205\u1295 \u1325\u12eb\u1244 \u12cd\u12f5\u1245 \u12a0\u12f5\u122d\u1313\u120d\u1362 NEXT_PUBLIC_RECAPTCHA_SITE_KEY \u12a5\u1293 \u12f6\u121c\u12ed\u1291 \u1208reCAPTCHA v3 \u1218\u1218\u12dd\u1308\u1261\u1295 \u12eb\u1228\u130b\u130d\u1321\u1362",
-    apiUnavailable: "\u12e8\u1328\u12cb\u1273\u12cd\u1295 \u12a0\u1308\u120d\u130b\u12ed (API) \u121b\u130d\u1298\u1275 \u12a0\u120d\u1270\u127b\u1208\u121d\u1362 \u12a5\u12e8\u1290\u1243\u1363 \u1320\u134d\u1276 \u12c8\u12ed\u121d \u1260NEXT_PUBLIC_API_URL \u12eb\u1208\u12cd \u12a0\u12f5\u122b\u123b \u12e8\u1270\u1233\u1233\u1270 \u120a\u1206\u1295 \u12ed\u127d\u120b\u120d\u1362",
-    apiCors: "\u12a0\u1308\u120d\u130b\u12e9 \u1218\u120d\u1236 \u12ed\u1205\u1295 \u12f5\u1228-\u1308\u133d \u12a8\u120d\u12ad\u120f\u120d (CORS)\u1362 \u12e8\u12da\u1205\u1295 \u12f5\u1228-\u1308\u133d \u1275\u12ad\u12ad\u1208\u129b \u12a0\u12f5\u122b\u123b \u1260API \u120b\u12ed \u12c8\u12f0 ALLOWED_ORIGINS \u1328\u121d\u1228\u12cd \u12a5\u1295\u12f0\u1308\u1293 \u12eb\u1235\u1300\u121d\u1229\u1362",
-    apiTimeout: "\u12e8\u1328\u12cb\u1273\u12cd \u12a0\u1308\u120d\u130b\u12ed \u1260\u130a\u12dc \u12a0\u120d\u1218\u1208\u1230\u121d\u1362 \u12a5\u12e8\u1290\u1243 \u120a\u1206\u1295 \u12ed\u127d\u120b\u120d\u1364 \u12a0\u1295\u12f5 \u12f0\u1242\u1243 \u1246\u12ed\u1270\u12cd \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362",
-    apiMisconfigured: "\u12ed\u1205 \u12f5\u1228-\u1308\u133d \u1260\u1308\u1295\u1262 \u12ae\u121d\u1352\u12cd\u1270\u122d \u120b\u12ed \u1265\u127b \u12eb\u1208 \u12a0\u1308\u120d\u130b\u12ed (localhost) \u120b\u12ed \u1270\u12cb\u1245\u122f\u120d\u1362 NEXT_PUBLIC_API_URL \u12c8\u12f0 Render API \u12a0\u12f5\u122b\u123b \u1240\u12ed\u1228\u12cd \u12a5\u1295\u12f0\u1308\u1293 \u12eb\u1235\u1300\u121d\u1229\u1362",
-    apiNotConfigured: "\u12e8\u1328\u12cb\u1273\u12cd \u12a0\u1308\u120d\u130b\u12ed \u12a0\u12f5\u122b\u123b \u12a0\u120d\u1270\u12cb\u1240\u1228\u121d\u1362 NEXT_PUBLIC_API_URL \u12eb\u12cb\u1245\u1229\u1293 \u12a5\u1295\u12f0\u1308\u1293 \u12eb\u1235\u1300\u121d\u1229\u1362",
-    apiInsecure: "\u12ed\u1205 https \u12f5\u1228-\u1308\u133d \u12f0\u1205\u1295\u1290\u1271 \u12eb\u120d\u1270\u1320\u1260\u1240 http:// API \u12a0\u12f5\u122b\u123b \u1208\u1218\u1320\u1240\u121d \u1270\u12cb\u1245\u122f\u120d\u1362 https:// \u12ed\u1320\u1240\u1219\u1362",
-    disabled: "\u12ed\u1205 \u1218\u1208\u12eb \u1273\u130d\u12f7\u120d\u1362 \u12f5\u130b\u134d\u1295 \u12eb\u1290\u130b\u130d\u1229\u1362",
-    notAllowed: "\u1260\u12a2\u121c\u12ed\u120d \u1218\u130d\u1263\u1275 \u1308\u1293 \u12a0\u120d\u1270\u12a8\u1348\u1270\u121d\u1362 \u12e8\u12f5\u1228-\u1308\u1339\u1295 \u1263\u1208\u1264\u1275 \u12eb\u1290\u130b\u130d\u1229\u1362",
-    notVerified: "\u12a2\u121c\u12ed\u120d\u12ce \u1308\u1293 \u12a0\u120d\u1270\u1228\u130b\u1308\u1320\u121d\u1362 \u1218\u1300\u1218\u122a\u12eb \u1260\u12a2\u121c\u12ed\u120d\u12ce \u12eb\u1208\u12cd\u1295 \u120a\u1295\u12ad \u12ed\u12ad\u1348\u1271\u1362",
-    sessionExpired: "\u12ad\u134d\u1208 \u130a\u12dc\u12ce \u12a0\u120d\u134f\u120d\u1362 \u12a5\u1263\u12ad\u12ce \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u130d\u1261\u1362",
-    serverBusy: "\u12a0\u1308\u120d\u130b\u12e9 \u12a5\u12e8\u1290\u1243 \u120a\u1206\u1295 \u12ed\u127d\u120b\u120d\u1362 \u1325\u1242\u1275 \u1230\u12a8\u1295\u12f5 \u1246\u12ed\u1270\u12cd \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362",
-    generic: "\u12e8\u1206\u1290 \u127d\u130d\u122d \u1270\u1348\u1325\u122f\u120d\u1362 \u12a5\u1263\u12ad\u12ce \u12a5\u1295\u12f0\u1308\u1293 \u12ed\u121e\u12ad\u1229\u1362",
+    badCreds: "ኢሜይል ወይም የይለፍ ቃል ትክክል አይደለም።",
+    emailInUse: "ይህ ኢሜይል አስቀድሞ መለያ አለው። ይግቡ ወይም የይለፍ ቃልዎን ይቀይሩ።",
+    badEmail: "ትክክለኛ ኢሜይል ያስገቡ።",
+    weakPw: "የይለፍ ቃል ቢያንስ 8 ቁምፊ ሆኖ ፊደልና ቁጥር መያዝ አለበት።",
+    emptyPw: "የይለፍ ቃልዎን ያስገቡ።",
+    mismatch: "ሁለቱ የይለፍ ቃሎች አይመሳሰሉም።",
+    tooMany: "በጣም ብዙ ሙከራ። ጥቂት ደቂቃ ቆይተው ይሞክሩ።",
+    network: "ግንኙነት የለም። ኢንተርኔትዎን ይፈትሹና እንደገና ይሞክሩ።",
+    authNetwork: "መሣሪያዎ ከኢንተርኔት ጋር የተገናኘ ቢመስልም የመግቢያ አገልግሎቱ (Google/Firebase) ሊደረስበት አልቻለም። ሌላ አውታረ መረብ ይሞክሩ፣ VPN ወይም ማስታወቂያ ማገጃ ያጥፉ።",
+    authBlocked: "አሳሽዎ ወይም አውታረ መረብዎ የGoogle መግቢያ አገልጋዮችን (googleapis.com) እያገደ ነው። ማስታወቂያ ማገጃ፣ VPN ወይም የግል DNS ያጥፉ፣ ወይም ሌላ አውታረ መረብ ይሞክሩ።",
+    firebaseConfig: "Firebase የዚህን ድረ-ገጽ ቅንብር (API key፣ የተፈቀደ ዶሜይን ወይም app ID) አልተቀበለም። የNEXT_PUBLIC_FIREBASE_* ተለዋዋጮችን እና የተፈቀዱ ዶሜይኖችን ያረጋግጡ።",
+    appCheck: "Firebase App Check ይህን ጥያቄ ውድቅ አድርጓል። NEXT_PUBLIC_RECAPTCHA_SITE_KEY እና ዶሜይኑ ለreCAPTCHA v3 መመዝገቡን ያረጋግጡ።",
+    apiUnavailable: "የጨዋታውን አገልጋይ (API) ማግኘት አልተቻለም። እየነቃ፣ ጠፍቶ ወይም በNEXT_PUBLIC_API_URL ያለው አድራሻ የተሳሳተ ሊሆን ይችላል።",
+    apiCors: "አገልጋዩ መልሶ ይህን ድረ-ገጽ ከልክሏል (CORS)። የዚህን ድረ-ገጽ ትክክለኛ አድራሻ በAPI ላይ ወደ ALLOWED_ORIGINS ጨምረው እንደገና ያስጀምሩ።",
+    apiTimeout: "የጨዋታው አገልጋይ በጊዜ አልመለሰም። እየነቃ ሊሆን ይችላል፤ አንድ ደቂቃ ቆይተው እንደገና ይሞክሩ።",
+    apiMisconfigured: "ይህ ድረ-ገጽ በገንቢ ኮምፒውተር ላይ ብቻ ያለ አገልጋይ (localhost) ላይ ተዋቅሯል። NEXT_PUBLIC_API_URL ወደ Render API አድራሻ ቀይረው እንደገና ያስጀምሩ።",
+    apiNotConfigured: "የጨዋታው አገልጋይ አድራሻ አልተዋቀረም። NEXT_PUBLIC_API_URL ያዋቅሩና እንደገና ያስጀምሩ።",
+    apiInsecure: "ይህ https ድረ-ገጽ ደህንነቱ ያልተጠበቀ http:// API አድራሻ ለመጠቀም ተዋቅሯል። https:// ይጠቀሙ።",
+    disabled: "ይህ መለያ ታግዷል። ድጋፍን ያነጋግሩ።",
+    notAllowed: "በኢሜይል መግባት ገና አልተከፈተም። የድረ-ገጹን ባለቤት ያነጋግሩ።",
+    notVerified: "ኢሜይልዎ ገና አልተረጋገጠም። መጀመሪያ በኢሜይልዎ ያለውን ሊንክ ይክፈቱ።",
+    sessionExpired: "ክፍለ ጊዜዎ አልፏል። እባክዎ እንደገና ይግቡ።",
+    serverBusy: "አገልጋዩ እየነቃ ሊሆን ይችላል። ጥቂት ሰከንድ ቆይተው እንደገና ይሞክሩ።",
+    generic: "የሆነ ችግር ተፈጥሯል። እባክዎ እንደገና ይሞክሩ።",
   },
 };
 
@@ -100,13 +100,13 @@ export function errorKey(code: string | undefined): MsgKey {
   }
 }
 
-// "(API: https://x/me \u00b7 HTTP 503 \u00b7 site: https://y)" - the facts someone needs to fix a deployment.
+// "(API: https://x/me · HTTP 503 · site: https://y)" - the facts someone needs to fix a deployment.
 export function detailOf(e: any): string {
   const parts: string[] = [];
   if (typeof e?.target === "string" && e.target) parts.push(`API: ${e.target}${typeof e?.path === "string" ? e.path : ""}`);
   if (typeof e?.status === "number" && e.status > 0) parts.push(`HTTP ${e.status}`);
   if (typeof e?.origin === "string" && e.origin) parts.push(`site: ${e.origin}`);
-  return parts.length ? ` (${parts.join(" \u00b7 ")})` : "";
+  return parts.length ? ` (${parts.join(" · ")})` : "";
 }
 
 const API_CODES: Record<string, MsgKey> = {

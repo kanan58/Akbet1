@@ -37,4 +37,7 @@ jobs:
           NEXT_PUBLIC_FIREBASE_PROJECT_ID: akbet-7927c
           NEXT_PUBLIC_FIREBASE_APP_ID: ci-placeholder
       - name: No stale hardcoded hosts in the bundle
-        run: "! grep -rEl 'localhost:8080|fir-machine-ee799|vercel\\.app' out/_next"
+        run: |
+          if grep -rEl 'localhost:8080|fir-machine-ee799|vercel\.app' out/_next; then
+            echo "Stale host found in the build output"; exit 1
+          fi

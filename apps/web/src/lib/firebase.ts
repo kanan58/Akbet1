@@ -24,6 +24,9 @@ const env = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID?.trim(),
 };
 
+// A placeholder such as G-XXXXXXXXXX must not start Analytics.
+const analyticsId = env.measurementId && /^G-[A-Z0-9]{6,14}$/.test(env.measurementId) && !/^G-X+$/.test(env.measurementId) ? env.measurementId : undefined;
+
 const missingFirebase = [
   !env.apiKey && "NEXT_PUBLIC_FIREBASE_API_KEY",
   !env.projectId && "NEXT_PUBLIC_FIREBASE_PROJECT_ID",
@@ -38,22 +41,29 @@ const firebaseConfig = {
   storageBucket: env.storageBucket || (env.projectId ? `${env.projectId}.firebasestorage.app` : undefined),
   messagingSenderId: env.messagingSenderId || undefined,
   appId: env.appId || "missing-app-id",
-  ...(env.measurementId ? { measurementId: env.measurementId } : {}),
+  ...(analyticsId ? { measurementId: analyticsId } : {}),
 };
 
 export const app = initializeApp(firebaseConfig);
 
 // App Check must be initialised BEFORE Auth is used, otherwise sign-in requests go out without a token
 // (this breaks login as soon as App Check enforcement is switched on for Authentication).
+// Only a real-looking reCAPTCHA v3 site key (starts with "6L", 40 characters) turns App Check on. An empty value or a
+// placeholder (needed when a host insists on a non-empty field) leaves it off instead of breaking sign-in.
+const recaptchaKey = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY?.trim() ?? "";
+const recaptchaUsable = /^6L[0-9A-Za-z_-]{38}$/.test(recaptchaKey);
+if (recaptchaKey && !recaptchaUsable && typeof window !== "undefined") {
+  console.warn("[AKbet] NEXT_PUBLIC_RECAPTCHA_SITE_KEY is not a valid reCAPTCHA v3 site key; App Check is OFF.");
+}
 let appCheckInstance: ReturnType<typeof initializeAppCheck> | null = null;
-if (typeof window !== "undefined" && process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY) {
+if (typeof window !== "undefined" && recaptchaUsable) {
   if (process.env.NEXT_PUBLIC_APP_CHECK_DEBUG_TOKEN) {
     (window as unknown as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string | boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
       process.env.NEXT_PUBLIC_APP_CHECK_DEBUG_TOKEN === "true" ? true : process.env.NEXT_PUBLIC_APP_CHECK_DEBUG_TOKEN;
   }
   try {
     appCheckInstance = initializeAppCheck(app, {
-      provider: new ReCaptchaV3Provider(process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY),
+      provider: new ReCaptchaV3Provider(recaptchaKey),
       isTokenAutoRefreshEnabled: true,
     });
   } catch (e) { console.warn("[AKbet] App Check could not start:", e); }
@@ -63,7 +73,7 @@ export const auth = getAuth(app);
 export const storage = getStorage(app);
 
 // Analytics only works in the browser, and only if you set NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID.
-if (typeof window !== "undefined" && env.measurementId) {
+if (typeof window !== "undefined" && analyticsId) {
   setTimeout(() => { isSupported().then((ok) => ok && getAnalytics(app)).catch(() => {}); }, 0);
 }
 

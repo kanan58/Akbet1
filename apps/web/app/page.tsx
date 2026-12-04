@@ -22,15 +22,15 @@ const T = {
     verifyThen: "Open it, then tap Continue.", footer: "18+ only. Play responsibly.",
   },
   am: {
-    login: "\u12ed\u130d\u1261", register: "\u1218\u1208\u12eb \u134d\u1320\u122d", email: "\u12a2\u121c\u12ed\u120d", password: "\u12e8\u12ed\u1208\u134d \u1243\u120d", confirm: "\u12e8\u12ed\u1208\u134d \u1243\u120d \u12eb\u1228\u130b\u130d\u1321",
-    show: "\u12e8\u12ed\u1208\u134d \u1243\u120d \u12a0\u1233\u12ed", forgot: "\u12e8\u12ed\u1208\u134d \u1243\u120d \u1228\u1231?", sendReset: "\u12e8\u1218\u1240\u12e8\u122a\u12eb \u120a\u1295\u12ad \u120b\u12ad", back: "\u12c8\u12f0 \u1218\u130d\u1262\u12eb \u1270\u1218\u1208\u1235",
-    toRegister: "\u12a0\u12f2\u1235 \u1290\u12ce\u1275? \u1218\u1208\u12eb \u12ed\u134d\u1320\u1229", toLogin: "\u1218\u1208\u12eb \u12a0\u1208\u12ce\u1275? \u12ed\u130d\u1261",
-    resetHelp: "\u12a2\u121c\u12ed\u120d\u12ce\u1295 \u12eb\u1235\u1308\u1261\u1364 \u12a0\u12f2\u1235 \u12e8\u12ed\u1208\u134d \u1243\u120d \u1208\u1218\u121d\u1228\u1325 \u120a\u1295\u12ad \u12a5\u1295\u120d\u12ad\u120d\u12ce\u1273\u1208\u1295\u1362",
-    resetSent: "\u12ed\u1205 \u12a2\u121c\u12ed\u120d \u1218\u1208\u12eb \u12ab\u1208\u12cd\u1363 \u12e8\u12ed\u1208\u134d \u1243\u120d \u1218\u1240\u12e8\u122a\u12eb \u120a\u1295\u12ad \u120d\u12a8\u1293\u120d\u1362 \u12e8\u1308\u1262 \u1218\u120d\u12d5\u12ad\u1275 \u1233\u1325\u1295\u12ce\u1295 \u12a5\u1293 \u12e8\u12a0\u12ed\u1348\u1208\u130c \u1218\u120d\u12d5\u12ad\u1275 \u1233\u1325\u1295\u1295 \u12ed\u1218\u120d\u12a8\u1271\u1362",
-    verifyTitle: "\u12a2\u121c\u12ed\u120d\u12ce\u1295 \u12ed\u1218\u120d\u12a8\u1271", cont: "\u1240\u1325\u120d", resend: "\u120a\u1295\u12a9\u1295 \u12a5\u1295\u12f0\u1308\u1293 \u120b\u12ad", resendIn: "\u12a5\u1295\u12f0\u1308\u1293 \u1208\u1218\u120b\u12ad",
-    other: "\u120c\u120b \u1218\u1208\u12eb \u12ed\u1320\u1240\u1219", sentAgain: "\u120a\u1295\u12a9 \u1270\u120d\u12b3\u120d\u1362 \u12e8\u1308\u1262 \u1218\u120d\u12d5\u12ad\u1275 \u1233\u1325\u1295\u12ce\u1295 \u12a5\u1293 \u12e8\u12a0\u12ed\u1348\u1208\u130c \u1218\u120d\u12d5\u12ad\u1275 \u1233\u1325\u1295\u1295 \u12ed\u1218\u120d\u12a8\u1271\u1362",
-    verifyText: "\u12a2\u121c\u12ed\u120d\u12ce\u1295 \u1208\u121b\u1228\u130b\u1308\u1325 \u120a\u1295\u12ad \u12c8\u12f0\u12da\u1205 \u120d\u12a8\u1293\u120d\u1366",
-    verifyThen: "\u120a\u1295\u12a9\u1295 \u12ed\u12ad\u1348\u1271\u1363 \u12a8\u12da\u12eb \u1240\u1325\u120d \u12ed\u132b\u1291\u1362", footer: "\u12a818 \u12d3\u1218\u1275 \u1260\u120b\u12ed \u1265\u127b\u1362 \u1260\u1283\u120b\u134a\u1290\u1275 \u12ed\u132b\u12c8\u1271\u1362",
+    login: "ይግቡ", register: "መለያ ፍጠር", email: "ኢሜይል", password: "የይለፍ ቃል", confirm: "የይለፍ ቃል ያረጋግጡ",
+    show: "የይለፍ ቃል አሳይ", forgot: "የይለፍ ቃል ረሱ?", sendReset: "የመቀየሪያ ሊንክ ላክ", back: "ወደ መግቢያ ተመለስ",
+    toRegister: "አዲስ ነዎት? መለያ ይፍጠሩ", toLogin: "መለያ አለዎት? ይግቡ",
+    resetHelp: "ኢሜይልዎን ያስገቡ፤ አዲስ የይለፍ ቃል ለመምረጥ ሊንክ እንልክልዎታለን።",
+    resetSent: "ይህ ኢሜይል መለያ ካለው፣ የይለፍ ቃል መቀየሪያ ሊንክ ልከናል። የገቢ መልዕክት ሳጥንዎን እና የአይፈለጌ መልዕክት ሳጥንን ይመልከቱ።",
+    verifyTitle: "ኢሜይልዎን ይመልከቱ", cont: "ቀጥል", resend: "ሊንኩን እንደገና ላክ", resendIn: "እንደገና ለመላክ",
+    other: "ሌላ መለያ ይጠቀሙ", sentAgain: "ሊንኩ ተልኳል። የገቢ መልዕክት ሳጥንዎን እና የአይፈለጌ መልዕክት ሳጥንን ይመልከቱ።",
+    verifyText: "ኢሜይልዎን ለማረጋገጥ ሊንክ ወደዚህ ልከናል፦",
+    verifyThen: "ሊንኩን ይክፈቱ፣ ከዚያ ቀጥል ይጫኑ።", footer: "ከ18 ዓመት በላይ ብቻ። በኃላፊነት ይጫወቱ።",
   },
 };
 
@@ -162,7 +162,7 @@ export default function Login() {
         <h1 style={{ fontSize: 34, margin: 0 }}>AKbet</h1>
         <div className="row-wrap">
           <ThemeSwitch />
-          <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "\u12a0\u121b\u122d\u129b" : "English"}</button>
+          <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "አማርኛ" : "English"}</button>
         </div>
       </div>
 
