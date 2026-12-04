@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "../../src/lib/firebase";
+import { friendly } from "../../src/lib/authErrors";
 import {
   Badge,
   CustomerShell,
@@ -28,7 +29,7 @@ export default function History() {
 
   const load = () => {
     setErr("");
-    api("/history").then(setD).catch((e) => setErr(e?.message || t("offlineErr")));
+    api("/history").then(setD).catch((e) => setErr(friendly(e, lang)));
   };
   useEffect(() => { if (me) load(); }, [me]);
 

@@ -50,11 +50,23 @@ export function inspectStartupEnv(
   }
 
   if (!env.GOOGLE_CLOUD_PROJECT?.trim() && !env.FIREBASE_PROJECT_ID?.trim()) {
-    warnings.push("GOOGLE_CLOUD_PROJECT is not set; using default project ID fallback");
+    (appEnv === "production" ? errors : warnings).push("GOOGLE_CLOUD_PROJECT is not set (expected your Firebase project ID, e.g. akbet-7927c)");
   }
 
-  if (!env.ALLOWED_ORIGINS?.trim() && (appEnv === "production" || appEnv === "staging")) {
-    warnings.push(`ALLOWED_ORIGINS is not set in ${appEnv}; only http://localhost:3000 is allowed by default`);
+  const origins = env.ALLOWED_ORIGINS?.trim();
+  if (!origins) {
+    // without this every browser request from the deployed site fails CORS and the site shows a connection error
+    (appEnv === "production" ? errors : warnings).push(`ALLOWED_ORIGINS is not set in ${appEnv}; only http://localhost:3000 is allowed by default`);
+  } else if (appEnv === "production") {
+    const list = origins.split(/[,\s]+/).filter(Boolean);
+    if (list.length > 0 && list.every((o) => /localhost|127\.0\.0\.1/i.test(o))) {
+      errors.push("ALLOWED_ORIGINS only lists localhost in production; add your Cloudflare site origin (https://...)");
+    } else if (list.some((o) => /localhost|127\.0\.0\.1/i.test(o))) {
+      warnings.push("ALLOWED_ORIGINS contains localhost in production; remove it unless you really need it");
+    }
+    if (list.some((o) => /^https?:\/\/\*\./i.test(o))) {
+      warnings.push("ALLOWED_ORIGINS has a wildcard host (https://*.something); in production list exact origins only");
+    }
   }
 
   if (!env.JOB_SECRET?.trim()) {

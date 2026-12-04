@@ -62,20 +62,20 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     "multi-hot-5": "Multi Hot 5", customer: "Customer", requestCoins: "Request Coins from Agent",
   },
   am: {
-    home: "ቤት", sports: "ስፖርት", games: "ጨዋታዎች", wallet: "ቦርሳ", history: "ታሪክ", balance: "ቀሪ ሂሳብ",
-    deposit: "ገንዘብ አስገባ", withdraw: "ገንዘብ አውጣ", play: "ተጫወት", logout: "ውጣ", refresh: "አድስ",
-    popular: "ተወዳጅ ጨዋታዎች", bet: "ውርርድ", won: "አሸንፈዋል", lost: "ተሸንፈዋል", push: "እኩል (1.00x)", void: "ተሰርዟል (ተመልሷል)",
-    transactions: "የገንዘብ እንቅስቃሴ", login: "ይግቡ", sendcode: "ኮድ ላክ", agent: "ወኪል",
-    recentRounds: "የቅርብ ጊዜ ጨዋታዎች", verifyRound: "ፍትሃዊነት አረጋግጥ", responsible: "በኃላፊነት መጫወት", terms: "ውሎች",
-    matches: "ግጥሚያዎች", myBets: "የእኔ ውርርዶች", placeBet: "ውርርድ አስገባ", all: "ሁሉም",
-    customerDash: "የተጫዋች መነሻ", agentDash: "የወኪል ዳሽቦርድ", subAdminDash: "የንዑስ አስተዳዳሪ ዳሽቦርድ", superAdminDash: "የዋና አስተዳዳሪ መቆጣጠሪያ",
-    queue: "ወረፋ", players: "ተጫዋቾች", paymentMethods: "የክፍያ መንገዶች", overview: "አጠቃላይ እይታ",
-    agents: "ወኪሎች", users: "ተጠቃሚዎች", alerts: "ማንቂያዎች", coins: "ሳንቲሞች", risk: "ስጋት ገደብ",
-    reconciliation: "ሂሳብ ማመሳከሪያ", auditLogs: "የኦዲት መዝገብ", search: "ፈልግ", cancel: "ሰርዝ",
-    save: "አስቀምጥ", approve: "አጽድቅ", reject: "ውድቅ አድርግ", confirm: "አረጋግጥ", loading: "በመጫን ላይ...",
-    offlineErr: "የግንኙነት ችግር ተፈጥሯል። አድስ የሚለውን ይጫኑ።",
-    dice: "ዳይስ", coinflip: "ሳንቲም", wheel: "መንኮራኩር", plinko: "ፕሊንኮ", crash: "ክራሽ", mines: "ፈንጂ",
-    "multi-hot-5": "መልቲ ሆት 5", customer: "ደንበኛ", requestCoins: "ከወኪል ሳንቲም ጠይቅ",
+    home: "\u1264\u1275", sports: "\u1235\u1356\u122d\u1275", games: "\u1328\u12cb\u1273\u12ce\u127d", wallet: "\u1266\u122d\u1233", history: "\u1273\u122a\u12ad", balance: "\u1240\u122a \u1202\u1233\u1265",
+    deposit: "\u1308\u1295\u12d8\u1265 \u12a0\u1235\u1308\u1263", withdraw: "\u1308\u1295\u12d8\u1265 \u12a0\u12cd\u1323", play: "\u1270\u132b\u12c8\u1275", logout: "\u12cd\u1323", refresh: "\u12a0\u12f5\u1235",
+    popular: "\u1270\u12c8\u12f3\u1305 \u1328\u12cb\u1273\u12ce\u127d", bet: "\u12cd\u122d\u122d\u12f5", won: "\u12a0\u1238\u1295\u1348\u12cb\u120d", lost: "\u1270\u1238\u1295\u1348\u12cb\u120d", push: "\u12a5\u12a9\u120d (1.00x)", void: "\u1270\u1230\u122d\u12df\u120d (\u1270\u1218\u120d\u1237\u120d)",
+    transactions: "\u12e8\u1308\u1295\u12d8\u1265 \u12a5\u1295\u1245\u1235\u1243\u1234", login: "\u12ed\u130d\u1261", sendcode: "\u12ae\u12f5 \u120b\u12ad", agent: "\u12c8\u12aa\u120d",
+    recentRounds: "\u12e8\u1245\u122d\u1265 \u130a\u12dc \u1328\u12cb\u1273\u12ce\u127d", verifyRound: "\u134d\u1275\u1203\u12ca\u1290\u1275 \u12a0\u1228\u130b\u130d\u1325", responsible: "\u1260\u1283\u120b\u134a\u1290\u1275 \u1218\u132b\u12c8\u1275", terms: "\u12cd\u120e\u127d",
+    matches: "\u130d\u1325\u121a\u12eb\u12ce\u127d", myBets: "\u12e8\u12a5\u1294 \u12cd\u122d\u122d\u12f6\u127d", placeBet: "\u12cd\u122d\u122d\u12f5 \u12a0\u1235\u1308\u1263", all: "\u1201\u1209\u121d",
+    customerDash: "\u12e8\u1270\u132b\u12cb\u127d \u1218\u1290\u123b", agentDash: "\u12e8\u12c8\u12aa\u120d \u12f3\u123d\u1266\u122d\u12f5", subAdminDash: "\u12e8\u1295\u12d1\u1235 \u12a0\u1235\u1270\u12f3\u12f3\u122a \u12f3\u123d\u1266\u122d\u12f5", superAdminDash: "\u12e8\u12cb\u1293 \u12a0\u1235\u1270\u12f3\u12f3\u122a \u1218\u1246\u1323\u1320\u122a\u12eb",
+    queue: "\u12c8\u1228\u134b", players: "\u1270\u132b\u12cb\u127e\u127d", paymentMethods: "\u12e8\u12ad\u134d\u12eb \u1218\u1295\u1308\u12f6\u127d", overview: "\u12a0\u1320\u1243\u120b\u12ed \u12a5\u12ed\u1273",
+    agents: "\u12c8\u12aa\u120e\u127d", users: "\u1270\u1320\u1243\u121a\u12ce\u127d", alerts: "\u121b\u1295\u1242\u12eb\u12ce\u127d", coins: "\u1233\u1295\u1272\u121e\u127d", risk: "\u1235\u130b\u1275 \u1308\u12f0\u1265",
+    reconciliation: "\u1202\u1233\u1265 \u121b\u1218\u1233\u12a8\u122a\u12eb", auditLogs: "\u12e8\u12a6\u12f2\u1275 \u1218\u12dd\u1308\u1265", search: "\u1348\u120d\u130d", cancel: "\u1230\u122d\u12dd",
+    save: "\u12a0\u1235\u1240\u121d\u1325", approve: "\u12a0\u133d\u12f5\u1245", reject: "\u12cd\u12f5\u1245 \u12a0\u12f5\u122d\u130d", confirm: "\u12a0\u1228\u130b\u130d\u1325", loading: "\u1260\u1218\u132b\u1295 \u120b\u12ed...",
+    offlineErr: "\u12e8\u130d\u1295\u1299\u1290\u1275 \u127d\u130d\u122d \u1270\u1348\u1325\u122f\u120d\u1362 \u12a0\u12f5\u1235 \u12e8\u121a\u1208\u12cd\u1295 \u12ed\u132b\u1291\u1362",
+    dice: "\u12f3\u12ed\u1235", coinflip: "\u1233\u1295\u1272\u121d", wheel: "\u1218\u1295\u12ae\u122b\u12a9\u122d", plinko: "\u1355\u120a\u1295\u12ae", crash: "\u12ad\u122b\u123d", mines: "\u1348\u1295\u1302",
+    "multi-hot-5": "\u1218\u120d\u1272 \u1206\u1275 5", customer: "\u12f0\u1295\u1260\u129b", requestCoins: "\u12a8\u12c8\u12aa\u120d \u1233\u1295\u1272\u121d \u1320\u12ed\u1245",
   },
 };
 
@@ -92,11 +92,11 @@ export function useLang() {
 
 export function LangSwitch() {
   const { lang, toggle } = useLang();
-  return <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "አማ" : "EN"}</button>;
+  return <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "\u12a0\u121b" : "EN"}</button>;
 }
 
 // ---------- login guard ----------
-type GuardError = { message: string; code?: string; status?: number; target?: string } | null;
+type GuardError = { message: string; code?: string; status?: number; target?: string; path?: string; origin?: string } | null;
 let guardError: GuardError = null;
 const guardSubs = new Set<() => void>();
 const setGuardError = (e: GuardError) => { guardError = e; guardSubs.forEach((f) => f()); };
@@ -123,7 +123,7 @@ export function useGuard(allowed: string[]) {
         if (!alive) return;
         if (e?.code === "EMAIL_NOT_VERIFIED") return router.replace("/");
         if (e?.status === 401) { try { await auth.signOut(); } catch {} if (alive) router.replace("/"); return; }
-        setGuardError({ message: e?.message || "Request failed", code: e?.code, status: e?.status, target: e?.target });
+        setGuardError({ message: e?.message || "Request failed", code: e?.code, status: e?.status, target: e?.target, path: e?.path, origin: e?.origin });
       }
     })();
     return () => { alive = false; setGuardError(null); };
@@ -132,8 +132,8 @@ export function useGuard(allowed: string[]) {
 }
 
 const GUARD_TEXT = {
-  en: { title: "Can't load your account", retry: "Try again", waking: "Waking up the server. This can take up to a minute…" },
-  am: { title: "መለያዎን መጫን አልተቻለም", retry: "እንደገና ሞክር", waking: "አገልጋዩን እያነቃን ነው። እስከ አንድ ደቂቃ ሊወስድ ይችላል…" },
+  en: { title: "Can't load your account", retry: "Try again", waking: "Waking up the server. This can take up to a minute\u2026" },
+  am: { title: "\u1218\u1208\u12eb\u12ce\u1295 \u1218\u132b\u1295 \u12a0\u120d\u1270\u127b\u1208\u121d", retry: "\u12a5\u1295\u12f0\u1308\u1293 \u121e\u12ad\u122d", waking: "\u12a0\u1308\u120d\u130b\u12e9\u1295 \u12a5\u12eb\u1290\u1243\u1295 \u1290\u12cd\u1362 \u12a5\u1235\u12a8 \u12a0\u1295\u12f5 \u12f0\u1242\u1243 \u120a\u12c8\u1235\u12f5 \u12ed\u127d\u120b\u120d\u2026" },
 };
 
 export function GuardBanner() {
@@ -167,8 +167,7 @@ export function GuardBanner() {
     <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "var(--bg-canvas)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
       <div className="card" style={{ width: "100%", maxWidth: 420 }}>
         <h2>{g.title}</h2>
-        <p className="err">{friendly(e, lang)}</p>
-        {e.target && <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>API: {e.target}</p>}
+        <p className="err" style={{ wordBreak: "break-word" }}>{friendly(e, lang)}</p>
         <button type="button" className="btn block" onClick={() => { setGuardError(null); guardRetrySubs.forEach((f) => f()); }}>{g.retry}</button>
         <button type="button" className="btn block ghost" style={{ marginTop: 8 }} onClick={logout}>{t("logout")}</button>
       </div>

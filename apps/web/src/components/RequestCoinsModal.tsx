@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ref, uploadBytes } from "firebase/storage";
 import { api, auth, storage } from "../lib/firebase";
+import { friendly } from "../lib/authErrors";
 import {
   type AccentTone,
   AmountPresets,
@@ -130,7 +131,7 @@ export default function RequestCoinsModal({ open, suggestedAmount = 100, onClose
         if (arr.length > 0 && !agentId) setAgentId(arr[0].id);
         setSimEnabled(Boolean(meInfo?.simulationMode));
       })
-      .catch((e: any) => setErr({ msg: e?.message || t("offlineErr") }))
+      .catch((e: any) => setErr({ msg: friendly(e, lang) }))
       .finally(() => setLoadingAgents(false));
   }, [open]);
 
@@ -210,7 +211,7 @@ export default function RequestCoinsModal({ open, suggestedAmount = 100, onClose
       onSubmitted?.();
     } catch (e: any) {
       const isDup = e?.status === 409 || e?.code === "DUPLICATE_RECEIPT_OR_REF";
-      setErr({ msg: e?.message || t("offlineErr"), ...(isDup ? { badge: l.statusDup } : {}) });
+      setErr({ msg: friendly(e, lang), ...(isDup ? { badge: l.statusDup } : {}) });
     } finally {
       setBusy(false);
     }

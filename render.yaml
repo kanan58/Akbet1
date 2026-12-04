@@ -1,20 +1,31 @@
+# Render Blueprint for the AKbet API (services/api). The website is NOT hosted here: it is a static export on Cloudflare Pages.
+# Secrets use `sync: false`: Render asks for them in the dashboard and they never appear in Git.
+# Also add ONE Secret File in the dashboard (Environment > Secret Files): filename `firebase-sa.json`,
+# contents = the Firebase service-account key JSON for project akbet-7927c. Render mounts it at /etc/secrets/firebase-sa.json.
 services:
   - type: web
     name: akbet-api
     runtime: node
-    plan: starter
+    plan: starter                    # paid plan = never sleeps (free plans sleep and cause 30-60 s cold starts)
+    autoDeploy: true
     buildCommand: cd services/api && npm install --include=dev --workspaces=false && npm run build
+    # Migrations run on every start with the DIRECT (non-pooler) Neon URL; an advisory lock makes parallel starts safe,
+    # and `&&` means the API does not start if a migration fails.
     startCommand: cd services/api && npm run migrate && npm run start
     healthCheckPath: /health
     envVars:
+      - key: NODE_VERSION
+        value: "22"
       - key: NODE_ENV
         value: production
       - key: APP_ENV
         value: production
       - key: SIMULATION_MODE
         value: "false"
+      # Neon: pooled string (host contains -pooler) for the running API ...
       - key: DATABASE_URL
         sync: false
+      # ... and the DIRECT string (no -pooler) for migrations only.
       - key: DIRECT_URL
         sync: false
       - key: GOOGLE_CLOUD_PROJECT
@@ -23,8 +34,12 @@ services:
         value: akbet-7927c.firebasestorage.app
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-sa.json
+      # Exact website origin(s), comma separated, no trailing slash. Example: https://akbet.example.com,https://akbet.pages.dev
       - key: ALLOWED_ORIGINS
         sync: false
+      # 1 = traffic reaches Render directly (DNS-only / onrender.com). 2 = the API's DNS record is proxied by Cloudflare (orange cloud).
+      - key: TRUST_PROXY_HOPS
+        value: "1"
       - key: APPCHECK_ENFORCE
         value: "false"
       - key: REQUIRE_EMAIL_VERIFICATION

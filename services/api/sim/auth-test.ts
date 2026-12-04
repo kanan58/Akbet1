@@ -41,10 +41,19 @@ const badEnv = inspectStartupEnv({ DIRECT_URL: "postgresql://u:p@ep-cool-pooler.
 ok("missing DATABASE_URL reported as error", badEnv.errors.some((e) => e.includes("DATABASE_URL")));
 ok("DIRECT_URL with -pooler reported as error", badEnv.errors.some((e) => e.includes("DIRECT_URL")));
 
+const prodNoCors = inspectStartupEnv({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.eu-central-1.aws.neon.tech/db", GOOGLE_CLOUD_PROJECT: "akbet-7927c" }, "production");
+ok("production without ALLOWED_ORIGINS is an error", prodNoCors.errors.some((e) => e.includes("ALLOWED_ORIGINS")));
+const prodLocalOnly = inspectStartupEnv({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.eu-central-1.aws.neon.tech/db", GOOGLE_CLOUD_PROJECT: "akbet-7927c", ALLOWED_ORIGINS: "http://localhost:3000" }, "production");
+ok("production with only localhost origins is an error", prodLocalOnly.errors.some((e) => e.includes("localhost")));
+const prodNoProject = inspectStartupEnv({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.eu-central-1.aws.neon.tech/db", ALLOWED_ORIGINS: "https://akbet.pages.dev" }, "production");
+ok("production without GOOGLE_CLOUD_PROJECT is an error", prodNoProject.errors.some((e) => e.includes("GOOGLE_CLOUD_PROJECT")));
+const prodGood = inspectStartupEnv({ DATABASE_URL: "postgresql://u:p@ep-x-pooler.eu-central-1.aws.neon.tech/db", DIRECT_URL: "postgresql://u:p@ep-x.eu-central-1.aws.neon.tech/db", GOOGLE_CLOUD_PROJECT: "akbet-7927c", ALLOWED_ORIGINS: "https://akbet.pages.dev" }, "production");
+ok("good production env has no errors", prodGood.errors.length === 0);
+
 // CORS checks
-const cors = parseOrigins("https://akbet.vercel.app,https://akbet-*.vercel.app");
-ok("CORS matches exact origin", cors.test("https://akbet.vercel.app"));
-ok("CORS matches single-label wildcard origin", cors.test("https://akbet-preview.vercel.app"));
+const cors = parseOrigins("https://akbet.pages.dev,https://*.akbet.pages.dev");
+ok("CORS matches exact origin", cors.test("https://akbet.pages.dev"));
+ok("CORS matches single-label wildcard origin", cors.test("https://abc123.akbet.pages.dev"));
 ok("CORS blocks foreign origin", !cors.test("https://evil.example.com"));
 
 process.exit(fails ? 1 : 0);

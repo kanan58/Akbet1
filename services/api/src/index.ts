@@ -29,20 +29,28 @@ try {
   process.exit(1);
 }
 
+const startup = logStartupEnv(runtimeMode.appEnv, runtimeMode.simulationMode);
+if (runtimeMode.appEnv === "production" && startup.errors.length) {
+  console.error(JSON.stringify({ severity: "ERROR", message: "Refusing to start in production: fix the errors above", errors: startup.errors }));
+  process.exit(1);
+}
 ensureFirebaseAdmin();
-logStartupEnv(runtimeMode.appEnv, runtimeMode.simulationMode);
 
 const app = express();
-app.set("trust proxy", 1);
+// Number of reverse proxies in front of the API. Render alone = 1. If the API's DNS record is proxied by Cloudflare
+// (orange cloud) there are 2 (Cloudflare + Render): set TRUST_PROXY_HOPS=2, otherwise every visitor shares one rate-limit bucket.
+app.set("trust proxy", Math.max(0, Number(process.env.TRUST_PROXY_HOPS ?? 1) || 0));
 app.disable("x-powered-by");
-app.use(helmet());
+// "cross-origin": helmet's default (same-origin) makes browsers reject even the harmless no-cors /health wake-up ping.
+// Data is still protected by CORS + bearer tokens.
+app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use((_req, res, next) => {
   res.setHeader("X-AKbet-Mode", runtimeMode.simulationMode ? "simulation" : runtimeMode.appEnv);
   next();
 });
 
 // ---- CORS: only your own website(s). The API uses "Authorization: Bearer" tokens, not cookies, so no credentials mode is needed. ----
-// ALLOWED_ORIGINS="https://akbet1.vercel.app,https://akbet1-*.vercel.app"   (see src/cors.ts for the rules)
+// ALLOWED_ORIGINS="https://akbet.example.com,https://akbet.pages.dev"  (exact origins; see src/cors.ts for the rules)
 const origins = parseOrigins(process.env.ALLOWED_ORIGINS?.trim() || "http://localhost:3000");
 origins.warnings.forEach((w) => console.warn(JSON.stringify({ severity: "WARNING", message: "ALLOWED_ORIGINS: " + w })));
 console.log(JSON.stringify({ severity: "INFO", message: "CORS allows", exact: origins.exact, patterns: origins.patterns }));

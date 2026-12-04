@@ -1,7 +1,7 @@
 // CORS origin list parsing + matching. Pure functions (no Express, no env) so they can be tested on their own.
 //
 // ALLOWED_ORIGINS is a comma-separated list of origins, e.g.
-//   https://akbet-nine.vercel.app,https://akbet-*-kalanikunj.vercel.app
+//   https://akbet.example.com,https://akbet.pages.dev,https://*.akbet.pages.dev  (preview deployments)
 //  - "*" matches exactly ONE DNS label (letters, digits, "-"), never dots
 //  - a wildcard host needs at least two dots (https://*.com is refused)
 
@@ -27,7 +27,7 @@ export function parseOrigins(raw: string | undefined): ParsedOrigins {
     const [, scheme, host, port = ""] = m;
     if (!host.includes("*")) { exact.add(o); continue; }
     if (host.split(".").length < 3 || !/^[a-z0-9.*-]+$/.test(host)) {
-      warnings.push(`ignored wildcard "${piece}": too broad or invalid (needs at least two dots, e.g. https://*.vercel.app)`);
+      warnings.push(`ignored wildcard "${piece}": too broad or invalid (needs at least two dots, e.g. https://*.akbet.pages.dev)`);
       continue;
     }
     const hostRe = host.split("*").map((s) => s.replace(/[.]/g, "\\.")).join("[a-z0-9-]+");

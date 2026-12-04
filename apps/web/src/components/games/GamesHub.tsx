@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { api, API_CONFIGURED } from "../../lib/firebase";
+import { friendly } from "../../lib/authErrors";
 import {
   AmountPresets,
   Badge,
@@ -43,7 +44,7 @@ const GAMES = [
 
 const L: Record<"en" | "am", Record<string, string>> = {
   en: {
-    noApi: "The server address is not set, so games cannot run. Set NEXT_PUBLIC_API_URL and redeploy.",
+    noApi: "API URL is missing or points to localhost. Set NEXT_PUBLIC_API_URL to your deployed API URL and redeploy.",
     noCoins: "Not enough coins for this stake.", enterBet: "Enter a bet amount.",
     rolled: "Rolled", result: "Result", landed: "Landed on", slot: "Slot", linesHit: "Winning lines",
     win: "🎉 You won", pushMsg: "Break-even push (1.00x)", back: "Returned", none: "No win this time",
@@ -53,7 +54,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     coinsLabel: "coins", allGames: "All games",
   },
   am: {
-    noApi: "የአገልጋዩ አድራሻ አልተዘጋጀም፤ ጨዋታዎች መስራት አይችሉም።",
+    noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
     noCoins: "ለዚህ ውርርድ በቂ ሳንቲም የለም።", enterBet: "የውርርድ መጠን ያስገቡ።",
     rolled: "የወጣው", result: "ውጤት", landed: "የደረሰው", slot: "ቦታ", linesHit: "የአሸናፊ መስመሮች",
     win: "🎉 አሸንፈዋል", pushMsg: "እኩል ተመላሽ (1.00x)", back: "ተመልሷል", none: "በዚህ ጊዜ አላሸነፉም",
@@ -87,8 +88,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   gameRef.current = game;
   const idemKeyRef = useRef<string>(newKey());
 
-  const showErr = (e: any) => setErr({ msg: e?.status === 402 ? l.noCoins : e?.message || t("offlineErr"), noCoins: e?.status === 402 });
-  const loadBalance = () => api("/wallet").then((w) => setBal(String(w.balance))).catch((e) => setErr({ msg: l.loadBal + ": " + (e?.message || "") }));
+  const showErr = (e: any) => setErr({ msg: e?.status === 402 ? l.noCoins : friendly(e, lang), noCoins: e?.status === 402 });
+  const loadBalance = () => api("/wallet").then((w) => setBal(String(w.balance))).catch((e) => setErr({ msg: l.loadBal + ": " + friendly(e, lang) }));
   const loadHistory = () => api("/games/history?limit=10").then(setHistory).catch(() => {});
 
   const applyRound = (r: any) => {

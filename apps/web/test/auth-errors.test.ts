@@ -1,6 +1,6 @@
 // Run: npm run test:auth
-import { MSG, emailProblem, errorKey, friendly, passwordProblem } from "../src/lib/authErrors.ts";
-import { isLoopbackMismatch } from "../src/lib/apiConfig.ts";
+import { MSG, detailOf, emailProblem, errorKey, friendly, passwordProblem } from "../src/lib/authErrors.ts";
+import { browserApiProblem, isLoopbackMismatch, resolveApiUrl } from "../src/lib/apiConfig.ts";
 
 let fails = 0;
 const ok = (name: string, cond: boolean) => { console.log((cond ? "PASS " : "FAIL ") + name); if (!cond) fails++; };
@@ -13,7 +13,7 @@ ok("short password rejected", passwordProblem("abc12") === "weakPw");
 ok("no number rejected", passwordProblem("abcdefghij") === "weakPw");
 ok("no letter rejected", passwordProblem("12345678") === "weakPw");
 ok("good password accepted", passwordProblem("birr2026x") === null);
-ok("Amharic letters count as letters", passwordProblem("ኢትዮጵያ2026") === null);
+ok("Amharic letters count as letters", passwordProblem("\u12a2\u1275\u12ee\u1335\u12eb2026") === null);
 
 ok("wrong password and unknown user look the same", errorKey("auth/wrong-password") === errorKey("auth/user-not-found") && errorKey("auth/invalid-credential") === "badCreds");
 ok("duplicate email", errorKey("auth/email-already-in-use") === "emailInUse");
@@ -27,10 +27,35 @@ ok("API unverified code translated", friendly({ code: "EMAIL_NOT_VERIFIED", mess
 ok("API unreachable diagnostic", friendly({ code: "API_UNAVAILABLE" }, "en") === MSG.en.apiUnavailable);
 ok("API misconfigured diagnostic", friendly({ code: "API_MISCONFIGURED" }, "en") === MSG.en.apiMisconfigured);
 ok("offline network diagnostic", friendly({ code: "NETWORK" }, "en") === MSG.en.network);
-ok("loopback API on deployed domain flagged", isLoopbackMismatch("http://localhost:8080", "akbet1.vercel.app"));
+ok("loopback API on deployed domain flagged", isLoopbackMismatch("http://localhost:8080", "akbet.pages.dev"));
 ok("loopback API on localhost allowed", !isLoopbackMismatch("http://localhost:8080", "localhost"));
-ok("remote API on deployed domain allowed", !isLoopbackMismatch("https://akbet-e2np.onrender.com", "akbet1.vercel.app"));
+ok("remote API on deployed domain allowed", !isLoopbackMismatch("https://akbet-api.onrender.com", "akbet.pages.dev"));
 ok("nothing known -> generic", friendly({}, "en") === MSG.en.generic);
+
+// ---- no hidden localhost / hardcoded fallback in production builds ----
+const prodMissing = resolveApiUrl(undefined, true);
+ok("prod: missing API URL gives NO url", prodMissing.url === "" && prodMissing.problem?.code === "API_NOT_CONFIGURED");
+const prodBad = resolveApiUrl("not a url", true);
+ok("prod: invalid API URL gives NO url", prodBad.url === "" && prodBad.problem?.code === "API_NOT_CONFIGURED");
+ok("dev: missing API URL uses localhost", resolveApiUrl("", false, "http://localhost:8080").url === "http://localhost:8080");
+ok("prod: pasted markdown url is cleaned", resolveApiUrl("[https://a.onrender.com/](https://a.onrender.com/)", true).url === "https://a.onrender.com");
+const loop = resolveApiUrl("http://localhost:8080", true);
+ok("prod build with localhost API flagged on a real domain", browserApiProblem(loop, { hostname: "akbet.pages.dev", protocol: "https:" })?.code === "API_MISCONFIGURED");
+ok("localhost API allowed when browsing localhost", browserApiProblem(loop, { hostname: "localhost", protocol: "http:" }) === null);
+ok("http API on https site flagged", browserApiProblem(resolveApiUrl("http://api.example.com", true), { hostname: "akbet.pages.dev", protocol: "https:" })?.code === "API_INSECURE");
+ok("good API passes", browserApiProblem(resolveApiUrl("https://akbet-api.onrender.com", true), { hostname: "akbet.pages.dev", protocol: "https:" }) === null);
+
+// ---- diagnostics carry the facts ----
+const cors = friendly({ code: "API_CORS_BLOCKED", target: "https://akbet-api.onrender.com", path: "/me", origin: "https://akbet.pages.dev" }, "en");
+ok("CORS message names API url and site origin", cors.includes("https://akbet-api.onrender.com/me") && cors.includes("https://akbet.pages.dev") && cors.startsWith(MSG.en.apiCors));
+ok("HTTP 503 shows status and url", friendly({ code: "SERVER_UNAVAILABLE", status: 503, target: "https://x.onrender.com", path: "/me" }, "en").includes("HTTP 503"));
+ok("HTTP 500 server text keeps detail", friendly({ message: "Server error", status: 500, target: "https://x.onrender.com", path: "/wallet" }, "en").includes("https://x.onrender.com/wallet"));
+ok("HTTP 409 stays clean", friendly({ message: "Duplicate request", status: 409, target: "https://x.onrender.com" }, "en") === "Duplicate request");
+ok("detailOf empty without facts", detailOf({}) === "");
+ok("Firebase network error is NOT the generic offline text", errorKey("auth/network-request-failed") === "authNetwork");
+ok("Firebase config errors explained", errorKey("auth/api-key-not-valid") === "firebaseConfig" && errorKey("auth/unauthorized-domain") === "firebaseConfig");
+ok("API timeout explained", friendly({ code: "API_TIMEOUT" }, "en") === MSG.en.apiTimeout);
+ok("API not configured explained", friendly({ code: "API_NOT_CONFIGURED" }, "en") === MSG.en.apiNotConfigured);
 
 // every key has text in both languages
 for (const k of Object.keys(MSG.en)) ok(`both languages have "${k}"`, !!MSG.en[k as keyof typeof MSG.en] && !!MSG.am[k as keyof typeof MSG.am]);

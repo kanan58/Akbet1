@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/firebase";
+import { friendly } from "../../lib/authErrors";
 import {
   type AccentTone,
   Badge,
@@ -79,7 +80,7 @@ export default function AgentDashboard() {
       setQ(queue);
       setMethods(meth);
     } catch (e: any) {
-      setMsg({ ok: false, text: e?.message || t("offlineErr") });
+      setMsg({ ok: false, text: friendly(e, lang) });
     }
   };
 
@@ -87,7 +88,7 @@ export default function AgentDashboard() {
     try {
       setPlayers(await api("/agent/players?q=" + encodeURIComponent(term)));
     } catch (e: any) {
-      setMsg({ ok: false, text: e?.message || t("offlineErr") });
+      setMsg({ ok: false, text: friendly(e, lang) });
     }
   };
 
@@ -95,7 +96,7 @@ export default function AgentDashboard() {
     try {
       setHistory(await api("/agent/history"));
     } catch (e: any) {
-      setMsg({ ok: false, text: e?.message || t("offlineErr") });
+      setMsg({ ok: false, text: friendly(e, lang) });
     }
   };
 
@@ -117,7 +118,7 @@ export default function AgentDashboard() {
       if (tab === "history") await loadHistory();
       if (okMsg) setMsg({ ok: true, text: okMsg });
     } catch (e: any) {
-      setMsg({ ok: false, text: e?.message || t("offlineErr") });
+      setMsg({ ok: false, text: friendly(e, lang) });
     }
     setBusy(false);
   };

@@ -94,7 +94,14 @@ const MIGRATION_LOCK_ID = 8421001;
 const dir = path.resolve(import.meta.dirname, "../../../db/migrations");
 const baseline = process.argv.find((a) => a.startsWith("--baseline="))?.split("=")[1];
 
-const c = await connectWithRetry();
+let c;
+try {
+  c = await connectWithRetry();
+} catch (e) {
+  console.error(`ERROR: could not connect to ${host} for migrations: ${e.code ?? ""} ${e.message}`);   // host only, never the password
+  process.exit(1);
+}
+console.log(`migrating via direct host ${host}`);
 let lockHeld = false;
 
 try {

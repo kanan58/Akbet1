@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../src/lib/firebase";
+import { friendly } from "../../src/lib/authErrors";
 import {
   AmountPresets,
   Badge,
@@ -133,7 +134,7 @@ export default function Sports() {
         setChanged(r.changed);
       }
     } catch (e: any) {
-      setMsg({ ok: false, t: e.message || t("offlineErr") });
+      setMsg({ ok: false, t: friendly(e, lang) });
     }
     setBusy(false);
   };

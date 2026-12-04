@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ref, uploadBytes } from "firebase/storage";
 import { api, auth, storage } from "../../src/lib/firebase";
+import { friendly } from "../../src/lib/authErrors";
 import {
   type AccentTone,
   AmountPresets,
@@ -235,7 +236,7 @@ export default function Wallet() {
       const isDup = e?.status === 409 || e?.code === "DUPLICATE_RECEIPT_OR_REF";
       setMsg({
         tone: "coral",
-        text: e?.message || t("offlineErr"),
+        text: friendly(e, lang),
         ...(isDup ? { badge: l.vDup } : {}),
       });
     }

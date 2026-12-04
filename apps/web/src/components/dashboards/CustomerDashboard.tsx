@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api } from "../../lib/firebase";
+import { friendly } from "../../lib/authErrors";
 import {
   Badge,
   CustomerShell,
@@ -74,7 +75,7 @@ export default function CustomerDashboard() {
       api("/wallet").then(setWallet),
       api("/rg/status").then(setRg),
       api("/history").then(setHist),
-    ]).catch((e) => setErr(e?.message || t("offlineErr")));
+    ]).catch((e) => setErr(friendly(e, lang)));
   };
 
   useEffect(() => { load(); }, []);
