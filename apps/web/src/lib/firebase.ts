@@ -112,9 +112,16 @@ async function reachable(url: string, ms = 6000): Promise<boolean> {
   finally { clearTimeout(t); }
 }
 
-// Wake the API up as soon as any page loads (free hosts sleep). "no-cors" = no preflight, nothing to read, nothing to fail on.
+// Wake the API up (free hosts sleep) at most once per browser tab session. "no-cors" = no preflight, nothing to read,
+// nothing to fail on. If sessionStorage is unavailable (private mode, blocked storage) it falls back to waking on every load.
+const API_WOKE_KEY = "__akbet_api_woke__";
 if (typeof window !== "undefined" && API_CONFIGURED && !browserApiProblem(resolved, here())) {
-  fetch(API_URL + "/health", { mode: "no-cors", cache: "no-store" }).catch(() => {});
+  let alreadyWoke = false;
+  try {
+    alreadyWoke = window.sessionStorage.getItem(API_WOKE_KEY) === "1";
+    if (!alreadyWoke) window.sessionStorage.setItem(API_WOKE_KEY, "1");
+  } catch { /* storage unavailable: keep alreadyWoke = false */ }
+  if (!alreadyWoke) fetch(API_URL + "/health", { mode: "no-cors", cache: "no-store" }).catch(() => {});
 }
 
 // Turns any login/API error into text for the screen. For Firebase "network" errors it first checks whether
@@ -155,6 +162,10 @@ function mkErr(message: string, code: string | undefined, status = 0, path?: str
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const GET_TIMEOUT_MS = 15_000;
 const WRITE_TIMEOUT_MS = 45_000;
+
+// Short single-line text from a non-JSON error body (e.g. a proxy/host error page), for diagnostics only.
+const textSnippet = (raw: string) =>
+  raw.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
 
 // Calls the AKbet API with the logged-in user's token.
 // Errors carry: message, code, status (0 = no response), target (API URL), path, origin (this site).
@@ -243,11 +254,15 @@ export async function api(path: string, init: RequestInit = {}) {
         continue;
       }
       if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw mkErr(httpErrorMessage(res.status, body?.error), body?.code ?? (isRetryableStatus(res.status) ? "SERVER_UNAVAILABLE" : undefined), res.status, path);
+        const copy = res.clone();   // a body can only be read once: keep a copy for the text fallback
+        const body = await res.json().catch(() => null);
+        const detail = body ? body.error : textSnippet(await copy.text().catch(() => "")) || undefined;
+        throw mkErr(httpErrorMessage(res.status, detail), body?.code ?? (isRetryableStatus(res.status) ? "SERVER_UNAVAILABLE" : undefined), res.status, path);
       }
       try { return await res.json(); }
       catch { throw mkErr(`The API at ${API_URL}${path} answered HTTP ${res.status} but not with JSON. Check that NEXT_PUBLIC_API_URL points at the API service.`, "API_UNAVAILABLE", res.status, path); }
     }
-  } finally { setWaking(false); }
+  } finally {
+    setWaking(false);   // RECONSTRUCTED: your pasted file was cut off here. Compare with your original ending.
+  }
 }
