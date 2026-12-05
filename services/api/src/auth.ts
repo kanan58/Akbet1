@@ -3,15 +3,13 @@ import { getAuth } from "firebase-admin/auth";
 import { pool, withDbRetry, withTx } from "./db.js";
 import { gate, normalizeEmail } from "./authGate.js";
 import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
+import type { AuthUser, Role } from "./auth/rbac.js";
+export type { AuthUser, Role };
 
 ensureFirebaseAdmin();
 
 // Errors that really mean "this token is no good" (401). Anything else (cannot fetch Google's keys, bad server setup) is our side: 503.
 const BAD_TOKEN = new Set(["auth/argument-error", "auth/id-token-expired", "auth/id-token-revoked", "auth/invalid-id-token"]);
-
-export type Role = "super_admin" | "sub_admin" | "agent" | "customer";
-export interface AuthUser { id: string; uid: string; role: Role; email: string | null; phone: string | null; authTime?: number; }
-declare global { namespace Express { interface Request { user?: AuthUser } } }
 
 const COLS = "id, role, email, phone, status";
 

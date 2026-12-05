@@ -1,0 +1,144 @@
+import type { Request, Response, NextFunction } from 'express';
+import { getAuth } from 'firebase-admin/auth';
+import { z } from 'zod';
+import { pool, HttpError } from '../lib/db.js';
+import { isDbUnavailable } from '../db.js';
+import { ensureFirebaseAdmin } from '../firebaseAdmin.js';
+import { gate } from '../authGate.js';
+
+ensureFirebaseAdmin();
+
+export type Role = 'customer' | 'agent' | 'sub_admin' | 'super_admin';
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: Role;
+  uid: string;
+  phone?: string | null;
+  authTime?: number;
+}
+declare global { namespace Express { interface Request { user?: AuthUser } } }
+
+const BAD_TOKEN = new Set(['auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token', 'auth/user-disabled']);
+const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'keolkanan@gmail.com').toLowerCase();
+
+/** Verifies the Firebase ID token, loads/creates the user, and takes the role from Postgres (never from the client or stale claims). */
+export async function authenticate(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    if (!m) throw new HttpError(401, 'Missing bearer token', 'TOKEN_MISSING');
+
+    let decoded;
+    try {
+      decoded = await getAuth().verifyIdToken(m[1].trim(), true); // true = check revocation
+    } catch (e: any) {
+      const code = String(e?.code ?? 'unknown');
+      if (BAD_TOKEN.has(code)) {
+        throw new HttpError(
+          401,
+          code === 'auth/id-token-expired' ? 'Session expired. Please sign in again.' : 'Invalid or expired token',
+          'TOKEN_INVALID',
+        );
+      }
+      throw new HttpError(503, 'Sign-in check is temporarily unavailable. Try again in a moment.', 'AUTH_UNAVAILABLE');
+    }
+
+    const email = (decoded.email || '').trim().toLowerCase();
+    if (!email) throw new HttpError(401, 'Token has no email', 'EMAIL_REQUIRED');
+
+    const isSuperEmail = email === SUPER_ADMIN_EMAIL;
+    if (isSuperEmail && decoded.email_verified !== true) {
+      throw new HttpError(403, 'Verify your email address before signing in as Super Admin', 'EMAIL_NOT_VERIFIED');
+    }
+
+    // Link a pre-existing account by email ONLY when Firebase says the email is verified.
+    if (decoded.email_verified === true) {
+      await pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]);
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO users (email, firebase_uid, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (firebase_uid) WHERE firebase_uid IS NOT NULL
+       DO UPDATE SET email = EXCLUDED.email
+       RETURNING id, email, role, disabled, status, phone`,
+      [email, decoded.uid, isSuperEmail ? 'super_admin' : 'customer'])
+      .catch((e: any) => {
+        if (e?.code === '23505') throw new HttpError(403, 'Verify your email address to continue', 'EMAIL_NOT_VERIFIED');
+        throw e;
+      });
+
+    const u = rows[0];
+    if (u.disabled || (u.status && u.status !== 'active')) {
+      throw new HttpError(403, 'Account disabled');
+    }
+
+    if (isSuperEmail && u.role !== 'super_admin') {
+      await pool.query(`UPDATE users SET role='super_admin' WHERE id=$1`, [u.id]);
+      u.role = 'super_admin';
+    }
+    // Safety net: nobody else may ever hold super_admin.
+    if (!isSuperEmail && u.role === 'super_admin') {
+      await pool.query(`UPDATE users SET role='customer' WHERE id=$1`, [u.id]);
+      u.role = 'customer';
+    }
+
+    const block = gate(u.role, decoded.email_verified === true, process.env.REQUIRE_EMAIL_VERIFICATION !== 'false');
+    if (block) throw new HttpError(block.status, block.error, block.code);
+
+    // Wallet row always exists (prevents /wallet 500s).
+    await pool.query('INSERT INTO wallets(user_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]);
+    if (u.role === 'agent') {
+      await pool.query('INSERT INTO agent_wallets(agent_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]);
+    }
+
+    req.user = {
+      id: u.id,
+      email,
+      role: u.role,
+      uid: decoded.uid,
+      phone: u.phone ?? null,
+      authTime: decoded.auth_time,
+    };
+    next();
+  } catch (e: any) {
+    if (e instanceof HttpError) return next(e);
+    if (isDbUnavailable(e)) return next(e);
+    next(new HttpError(401, 'Invalid or expired token', 'TOKEN_INVALID'));
+  }
+}
+
+export const requireRole = (...roles: Role[]) => (req: Request, _res: Response, next: NextFunction) =>
+  req.user && roles.includes(req.user.role) ? next() : next(new HttpError(403, 'Forbidden'));
+
+/** Global guard: sub_admins may only read. Mount right after authenticate. */
+export function subAdminReadOnly(req: Request, _res: Response, next: NextFunction) {
+  if (req.user?.role === 'sub_admin' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    return next(new HttpError(403, 'Sub-admins have read-only access'));
+  }
+  next();
+}
+
+/** Captures 5xx into api_error_log (no headers/bodies/tokens stored). */
+export function errorHandler(err: any, req: Request, res: Response, _next: NextFunction) {
+  if (err instanceof HttpError) {
+    return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
+  }
+  if (err instanceof z.ZodError) {
+    return res.status(400).json({ error: 'Invalid input', issues: err.issues });
+  }
+  if (err instanceof SyntaxError && (err as any)?.status === 400) {
+    return res.status(400).json({ error: 'Invalid JSON' });
+  }
+  if (isDbUnavailable(err)) {
+    return res.status(503).json({ error: 'The database is waking up. Try again in a few seconds.', code: 'DB_UNAVAILABLE' });
+  }
+
+  const status = typeof err?.status === 'number' && err.status >= 400 ? err.status : 500;
+  if (status >= 500) {
+    pool.query('INSERT INTO api_error_log(method,path,status,message) VALUES ($1,$2,$3,$4)',
+      [req.method, req.path, status, String(err?.message || err).slice(0, 300)]).catch(() => {});
+    console.error(JSON.stringify({ severity: 'ERROR', message: String(err?.stack ?? err) }));
+  }
+  res.status(status).json({ error: status >= 500 ? 'Server error' : String(err?.message || 'Request failed') });
+}

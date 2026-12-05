@@ -20,6 +20,7 @@ import {
   put,
   useLang,
 } from "../../ui";
+import AgentCoinDeskPanel from "../../admin/AgentDashboard";
 
 const L = {
   en: {
@@ -59,7 +60,7 @@ const L = {
 export default function AgentDashboard() {
   const { t, lang } = useLang();
   const l = L[lang];
-  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history">("queue");
+  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk">("queue");
   const [q, setQ] = useState<any>(null);
   const [methods, setMethods] = useState<any[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
@@ -181,10 +182,13 @@ export default function AgentDashboard() {
         <button type="button" className={"tab" + (tab === "players" ? " on" : "")} onClick={() => setTab("players")}>{t("players")}</button>
         <button type="button" className={"tab" + (tab === "history" ? " on" : "")} onClick={() => setTab("history")}>{l.histTab}</button>
         <button type="button" className={"tab" + (tab === "methods" ? " on" : "")} onClick={() => setTab("methods")}>{t("paymentMethods")}</button>
+        <button type="button" className={"tab" + (tab === "coindesk" ? " on" : "")} onClick={() => setTab("coindesk")}>
+          {lang === "en" ? "Coin Desk" : "የሳንቲም ጠረጴዛ"}
+        </button>
       </div>
 
       {msg && <StatusNotice tone={msg.ok ? "emerald" : "coral"} message={msg.text} />}
-      {!q && <LoadingState message={t("loading")} />}
+      {!q && tab !== "coindesk" && <LoadingState message={t("loading")} />}
 
       {q && tab === "queue" && (
         <>
@@ -432,6 +436,8 @@ export default function AgentDashboard() {
           </div>
         </>
       )}
+
+      {tab === "coindesk" && <AgentCoinDeskPanel />}
     </main>
   );
 }

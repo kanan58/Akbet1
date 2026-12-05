@@ -8,6 +8,7 @@ import {
   LoadingState,
   MiniBarChart,
   Stat,
+  StatusBadge,
   StatusNotice,
   Table,
   ThemeSwitch,
@@ -17,6 +18,7 @@ import {
   post,
   useLang,
 } from "../../ui";
+import AdminMonitorPanel from "../../admin/SubAdminDashboard";
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -442,6 +444,7 @@ export default function SubAdminDashboard() {
   const [tab, setTab] = useState("Overview");
   const tabs = [
     ["Overview", t("overview")],
+    ["Monitor", lang === "en" ? "System Monitor" : "የስርዓት ክትትል"],
     ["Agents", t("agents")],
     ["Users", t("users")],
     ["Sports", t("sports")],
@@ -452,7 +455,10 @@ export default function SubAdminDashboard() {
   return (
     <main className="wrap wide">
       <div className="top">
-        <h1>{t("subAdminDash")}</h1>
+        <div className="row-wrap">
+          <h1 style={{ margin: 0 }}>{t("subAdminDash")}</h1>
+          <StatusBadge label={lang === "en" ? "Read-only" : "ለንባብ ብቻ"} tone="gold" />
+        </div>
         <div className="row-wrap">
           <ThemeSwitch />
           <LangSwitch />
@@ -467,6 +473,7 @@ export default function SubAdminDashboard() {
       </div>
 
       {tab === "Overview" && <OverviewTab lang={lang} />}
+      {tab === "Monitor" && <AdminMonitorPanel />}
       {tab === "Agents" && <AgentsTab lang={lang} />}
       {tab === "Users" && <UsersTab lang={lang} />}
       {tab === "Sports" && <SportsTab lang={lang} />}

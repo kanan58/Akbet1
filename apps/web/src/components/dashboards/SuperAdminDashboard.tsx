@@ -18,6 +18,7 @@ import {
   put,
   useLang,
 } from "../../ui";
+import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -581,6 +582,7 @@ export default function SuperAdminDashboard() {
   const [tab, setTab] = useState("Overview");
   const tabs = [
     ["Overview", t("overview")],
+    ["StaffSlots", lang === "en" ? "Staff Slots & Coin Requests" : "የሰራተኛ ቦታዎች እና ሳንቲም"],
     ["Users", t("users")],
     ["Coins", t("coins")],
     ["Games", t("games")],
@@ -607,6 +609,7 @@ export default function SuperAdminDashboard() {
         ))}
       </div>
       {tab === "Overview" && <OverviewTab lang={lang} />}
+      {tab === "StaffSlots" && <AdminStaffCoinPanel />}
       {tab === "Users" && <UsersAndRolesTab lang={lang} />}
       {tab === "Coins" && <CoinsTab lang={lang} />}
       {tab === "Games" && <GamesTab lang={lang} />}

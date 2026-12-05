@@ -44,6 +44,8 @@ services:
         value: "false"
       - key: REQUIRE_EMAIL_VERIFICATION
         value: "true"
+      - key: SUPER_ADMIN_EMAIL
+        value: keolkanan@gmail.com
       - key: DB_POOL
         value: "10"
       - key: AUTO_RELEASE_MAX_ETB

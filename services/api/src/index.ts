@@ -8,10 +8,13 @@ import { getAppCheck } from "firebase-admin/app-check";
 import { pool, HttpError, isDbUnavailable, withDbRetry, withTx } from "./db.js";
 import { parseOrigins } from "./cors.js";
 import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
-import { authenticate, requireRole } from "./auth.js";
+import { authenticate, requireRole, subAdminReadOnly, errorHandler } from "./auth/rbac.js";
 import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
-import { getWalletSummary } from "./pay/service.js";
+import { adminRouter } from "./routes/admin.js";
+import { agentRouter as newAgentRouter, customerRouter } from "./routes/agent.js";
+import { monitorRouter } from "./routes/monitor.js";
+import { walletRouter } from "./routes/wallet.js";
 import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
 import { normalizeEmail } from "./authGate.js";
 import { sportsRouter, opsSportsRouter, jobsRouter } from "./sports/routes.js";
@@ -65,8 +68,8 @@ app.use(cors({
     }
     cb(null, ok);
   },
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Firebase-AppCheck"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Firebase-AppCheck", "Idempotency-Key"],
   maxAge: 86400,                                         // browsers cache the preflight for a day
   optionsSuccessStatus: 204,
 }));
@@ -109,7 +112,7 @@ app.use(async (req, res, next) => {
   try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed" }); }
 });
 
-app.use(authenticate);
+app.use(authenticate, subAdminReadOnly);
 
 // ---- optional: staff screens only from known networks. ADMIN_IPS="1.2.3.4,5.6.7.8" ----
 const adminIps = (process.env.ADMIN_IPS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -125,9 +128,7 @@ const perUser = (limit: number) => rateLimit({
 
 app.get("/me", (req, res) => res.json({ ...req.user, simulationMode: runtimeMode.simulationMode }));
 
-app.get("/wallet", async (req, res) => {
-  res.json(await getWalletSummary(req.user!.id));
-});
+app.use("/wallet", walletRouter);
 
 // Super admin creates an agent account. The agent then registers with this email and verifies it.
 const createAgentHandler = async (req: Request, res: Response) => {
@@ -178,14 +179,16 @@ app.post("/admin/freeze", staffNetwork, requireRole("super_admin", "sub_admin"),
 });
 
 app.use("/pay", perUser(60), payRouter);
-app.use("/agent", perUser(120), requireRole("agent"), agentRouter);
+app.use("/customer", perUser(60), customerRouter);
+app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);
+app.use("/monitor", staffNetwork, monitorRouter);
 app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
 app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
 app.use("/ops/sports", staffNetwork, requireRole("super_admin", "sub_admin"), opsSportsRouter);
 app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
 app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
 app.use("/sub-admin/sports", staffNetwork, requireRole("super_admin", "sub_admin"), opsSportsRouter);
-app.use("/admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);
+app.use("/admin", staffNetwork, requireRole("super_admin"), adminRouter, adminExtraRouter);
 app.use("/admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
 app.use("/super-admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);
 app.use("/super-admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
@@ -196,15 +199,7 @@ app.use("/games", perUser(240), requireRole("customer"), gamesRouter);
 
 app.use((_req, res) => res.status(404).json({ error: "Not found" }));
 
-app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
-  if (err instanceof z.ZodError) return res.status(400).json({ error: "Invalid input", issues: err.issues });
-  if (err instanceof SyntaxError && (err as any)?.status === 400) return res.status(400).json({ error: "Invalid JSON" });
-  console.error(JSON.stringify({ severity: "ERROR", message: String((err as any)?.stack ?? err) }));
-  // database asleep / connection dropped (for example Neon waking up): tell the browser to retry, not "server error"
-  if (isDbUnavailable(err)) return res.status(503).json({ error: "The database is waking up. Try again in a few seconds.", code: "DB_UNAVAILABLE" });
-  res.status(500).json({ error: "Server error" });
-});
+app.use(errorHandler);
 
 const port = Number(process.env.PORT) || 8080;
 const server = app.listen(port, "0.0.0.0", () => {
