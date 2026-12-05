@@ -34,7 +34,7 @@ services:
         value: akbet-7927c.firebasestorage.app
       - key: GOOGLE_APPLICATION_CREDENTIALS
         value: /etc/secrets/firebase-sa.json
-      # Exact website origin(s), comma separated, no trailing slash. Example: https://akbet.example.com,https://akbet.pages.dev
+      # Exact website origin(s), comma separated, no trailing slash. Example: https://akbet.example.com,https://akbet.pages.dev,https://akbet1.kedirkufa4.workers.dev
       - key: ALLOWED_ORIGINS
         sync: false
       # 1 = traffic reaches Render directly (DNS-only / onrender.com). 2 = the API's DNS record is proxied by Cloudflare (orange cloud).

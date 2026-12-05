@@ -1,8 +1,8 @@
 import "./loadEnv.js";
 import express, { NextFunction, Request, Response } from "express";
-import helmet from "helmet";
+import helmetModule, { type HelmetOptions } from "helmet";
 import cors from "cors";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { getAppCheck } from "firebase-admin/app-check";
 import { pool, HttpError, isDbUnavailable, withDbRetry, withTx } from "./db.js";
@@ -38,6 +38,12 @@ if (runtimeMode.appEnv === "production" && startup.errors.length) {
   process.exit(1);
 }
 ensureFirebaseAdmin();
+
+type HelmetMiddlewareFactory = (options?: Readonly<HelmetOptions>) => express.RequestHandler;
+const helmet: HelmetMiddlewareFactory =
+  typeof helmetModule === "function"
+    ? (helmetModule as unknown as HelmetMiddlewareFactory)
+    : (helmetModule as unknown as { default: HelmetMiddlewareFactory }).default;
 
 const app = express();
 // Number of reverse proxies in front of the API. Render alone = 1. If the API's DNS record is proxied by Cloudflare
@@ -108,8 +114,8 @@ app.use("/pay/webhooks", payWebhookRouter);   // protected by HMAC signature / w
 app.use(async (req, res, next) => {
   if (process.env.APPCHECK_ENFORCE !== "true" || req.method === "OPTIONS") return next();
   const t = req.header("X-Firebase-AppCheck");
-  if (!t) return res.status(401).json({ error: "App check required" });
-  try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed" }); }
+  if (!t) return res.status(401).json({ error: "App check required", code: "APP_CHECK_REQUIRED" });
+  try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed", code: "APP_CHECK_FAILED" }); }
 });
 
 app.use(authenticate, subAdminReadOnly);
@@ -122,7 +128,7 @@ const staffNetwork = (req: Request, res: Response, next: NextFunction) =>
 // ---- per-user limits (after login) ----
 const perUser = (limit: number) => rateLimit({
   windowMs: 60_000, limit, validate: false, skip: () => STAGING_NO_LIMITS,
-  keyGenerator: (req) => (req as Request).user?.id ?? "anon",
+  keyGenerator: (req: Request) => req.user?.id ?? "anon",
   message: { error: "Too many requests. Slow down." },
 });
 

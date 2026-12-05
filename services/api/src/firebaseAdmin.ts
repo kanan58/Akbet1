@@ -10,6 +10,12 @@ const log = (severity: "INFO" | "WARNING" | "ERROR", message: string, extra: Rec
 // 2) FIREBASE_SERVICE_ACCOUNT_JSON (the whole JSON in one env var; also used when the file is missing or unreadable).
 // The project ID comes from GOOGLE_CLOUD_PROJECT (or FIREBASE_PROJECT_ID, or the service account). There is NO hardcoded fallback project:
 // ID tokens are checked against this project, so a wrong default would reject every login.
+let credentialsLoaded = false;
+
+export function hasFirebaseCredentials(): boolean {
+  return credentialsLoaded;
+}
+
 export function ensureFirebaseAdmin(): App {
   if (getApps().length > 0) return getApp();
 
@@ -72,6 +78,7 @@ export function ensureFirebaseAdmin(): App {
     process.env.STORAGE_BUCKET?.trim() ||
     (projectId ? `${projectId}.firebasestorage.app` : undefined);
 
+  credentialsLoaded = credentialSource !== "none";
   log("INFO", "Firebase Admin initialised", { projectId, storageBucket, credentialSource });
 
   return initializeApp({

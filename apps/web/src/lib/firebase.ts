@@ -179,13 +179,21 @@ export async function api(path: string, init: RequestInit = {}) {
       let token: string;
       try { token = await user.getIdToken(force); force = false; }
       catch (e: any) {
-        // Firebase unreachable: say so (this is NOT an API problem). Anything else means sign in again.
-        if (e?.code === "auth/network-request-failed") throw e;
-        throw mkErr("Please sign in again.", "NOT_SIGNED_IN", 401, path);
+        // Only treat missing/expired Firebase user sessions as NOT_SIGNED_IN; surface real Firebase errors (API key/referer/App Check/network).
+        const code = String(e?.code ?? "");
+        if (
+          code === "auth/user-token-expired" ||
+          code === "auth/invalid-user-token" ||
+          code === "auth/user-not-found" ||
+          code === "auth/no-current-user"
+        ) {
+          throw mkErr("Please sign in again.", "NOT_SIGNED_IN", 401, path);
+        }
+        throw e;
       }
 
       let ac: string | undefined;
-      if (appCheckInstance) { try { ac = (await getToken(appCheckInstance, false)).token; } catch {} }
+      if (appCheckInstance) { try { ac = (await getToken(appCheckInstance, refreshed)).token; } catch {} }
 
       const ctl = new AbortController();
       if (init.signal) {

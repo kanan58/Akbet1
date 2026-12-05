@@ -122,7 +122,11 @@ export function useGuard(allowed: string[]) {
       } catch (e: any) {
         if (!alive) return;
         if (e?.code === "EMAIL_NOT_VERIFIED") return router.replace("/");
-        if (e?.status === 401) { try { await auth.signOut(); } catch {} if (alive) router.replace("/"); return; }
+        if (e?.status === 401 && e?.code !== "APP_CHECK_REQUIRED" && e?.code !== "APP_CHECK_FAILED") {
+          try { await auth.signOut(); } catch {}
+          if (alive) router.replace("/");
+          return;
+        }
         setGuardError({ message: e?.message || "Request failed", code: e?.code, status: e?.status, target: e?.target, path: e?.path, origin: e?.origin });
       }
     })();

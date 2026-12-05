@@ -14,6 +14,16 @@ export const pool = new Pool({
   keepAlive: true,
 });
 
+pool.on('error', (e) => {
+  console.error(JSON.stringify({ severity: 'ERROR', message: 'pg pool error: ' + e.message, code: (e as any)?.code }));
+});
+
+pool.on('connect', (client) => {
+  client.on('error', (e) => {
+    console.error(JSON.stringify({ severity: 'ERROR', message: 'pg client error: ' + e.message, code: (e as any)?.code }));
+  });
+});
+
 /** Run fn in one transaction; rolls back on any throw. */
 export async function withTx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await pool.connect();

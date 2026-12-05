@@ -124,8 +124,9 @@ export function friendly(e: any, lang: Lang): string {
   const code: string | undefined = e?.code;
   if (code && (code.startsWith("auth/") || code.startsWith("app/"))) return MSG[lang][errorKey(code)];
   if (code === "EMAIL_NOT_VERIFIED") return MSG[lang].notVerified;
+  if (code === "APP_CHECK_REQUIRED" || code === "APP_CHECK_FAILED") return MSG[lang].appCheck + detailOf(e);
   // codes from src/lib/firebase.ts (api) and the server: translated so Amharic users do not get English
-  if (code === "TOKEN_INVALID" || code === "TOKEN_MISSING" || code === "NOT_SIGNED_IN") return MSG[lang].sessionExpired;
+  if (code === "TOKEN_INVALID" || code === "TOKEN_MISSING" || code === "NOT_SIGNED_IN") return MSG[lang].sessionExpired + detailOf(e);
   if (code === "NETWORK") return MSG[lang].network;
   if (code && API_CODES[code]) return MSG[lang][API_CODES[code]] + detailOf(e);
   if (code === "SERVER_UNAVAILABLE" || code === "AUTH_UNAVAILABLE" || code === "DB_UNAVAILABLE") return MSG[lang].serverBusy + detailOf(e);

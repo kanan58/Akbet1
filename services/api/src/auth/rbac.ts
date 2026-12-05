@@ -2,8 +2,8 @@ import type { Request, Response, NextFunction } from 'express';
 import { getAuth } from 'firebase-admin/auth';
 import { z } from 'zod';
 import { pool, HttpError } from '../lib/db.js';
-import { isDbUnavailable } from '../db.js';
-import { ensureFirebaseAdmin } from '../firebaseAdmin.js';
+import { isDbUnavailable, withDbRetry } from '../db.js';
+import { ensureFirebaseAdmin, hasFirebaseCredentials } from '../firebaseAdmin.js';
 import { gate } from '../authGate.js';
 
 ensureFirebaseAdmin();
@@ -19,7 +19,7 @@ export interface AuthUser {
 }
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
-const BAD_TOKEN = new Set(['auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token', 'auth/user-disabled']);
+const BAD_TOKEN = new Set(['auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token']);
 const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'keolkanan@gmail.com').toLowerCase();
 
 /** Verifies the Firebase ID token, loads/creates the user, and takes the role from Postgres (never from the client or stale claims). */
@@ -30,9 +30,19 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     let decoded;
     try {
-      decoded = await getAuth().verifyIdToken(m[1].trim(), true); // true = check revocation
+      decoded = await getAuth().verifyIdToken(m[1].trim(), hasFirebaseCredentials());
     } catch (e: any) {
       const code = String(e?.code ?? 'unknown');
+      console.warn(JSON.stringify({
+        severity: 'WARNING',
+        message: 'verifyIdToken failed',
+        code,
+        path: req.path,
+        detail: String(e?.message ?? e).slice(0, 200),
+      }));
+      if (code === 'auth/user-disabled') {
+        throw new HttpError(403, 'Account disabled', 'ACCOUNT_DISABLED');
+      }
       if (BAD_TOKEN.has(code)) {
         throw new HttpError(
           401,
@@ -53,16 +63,16 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     // Link a pre-existing account by email ONLY when Firebase says the email is verified.
     if (decoded.email_verified === true) {
-      await pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]);
+      await withDbRetry(() => pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]));
     }
 
-    const { rows } = await pool.query(
+    const { rows } = await withDbRetry(() => pool.query(
       `INSERT INTO users (email, firebase_uid, role)
        VALUES ($1, $2, $3)
        ON CONFLICT (firebase_uid) WHERE firebase_uid IS NOT NULL
        DO UPDATE SET email = EXCLUDED.email
        RETURNING id, email, role, disabled, status, phone`,
-      [email, decoded.uid, isSuperEmail ? 'super_admin' : 'customer'])
+      [email, decoded.uid, isSuperEmail ? 'super_admin' : 'customer']))
       .catch((e: any) => {
         if (e?.code === '23505') throw new HttpError(403, 'Verify your email address to continue', 'EMAIL_NOT_VERIFIED');
         throw e;
@@ -74,12 +84,12 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     }
 
     if (isSuperEmail && u.role !== 'super_admin') {
-      await pool.query(`UPDATE users SET role='super_admin' WHERE id=$1`, [u.id]);
+      await withDbRetry(() => pool.query(`UPDATE users SET role='super_admin' WHERE id=$1`, [u.id]));
       u.role = 'super_admin';
     }
     // Safety net: nobody else may ever hold super_admin.
     if (!isSuperEmail && u.role === 'super_admin') {
-      await pool.query(`UPDATE users SET role='customer' WHERE id=$1`, [u.id]);
+      await withDbRetry(() => pool.query(`UPDATE users SET role='customer' WHERE id=$1`, [u.id]));
       u.role = 'customer';
     }
 
@@ -87,9 +97,9 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     if (block) throw new HttpError(block.status, block.error, block.code);
 
     // Wallet row always exists (prevents /wallet 500s).
-    await pool.query('INSERT INTO wallets(user_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]);
+    await withDbRetry(() => pool.query('INSERT INTO wallets(user_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]));
     if (u.role === 'agent') {
-      await pool.query('INSERT INTO agent_wallets(agent_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]);
+      await withDbRetry(() => pool.query('INSERT INTO agent_wallets(agent_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]));
     }
 
     req.user = {
@@ -102,9 +112,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     };
     next();
   } catch (e: any) {
-    if (e instanceof HttpError) return next(e);
-    if (isDbUnavailable(e)) return next(e);
-    next(new HttpError(401, 'Invalid or expired token', 'TOKEN_INVALID'));
+    next(e);
   }
 }
 

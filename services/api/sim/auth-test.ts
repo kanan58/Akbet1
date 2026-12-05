@@ -55,5 +55,7 @@ const cors = parseOrigins("https://akbet.pages.dev,https://*.akbet.pages.dev");
 ok("CORS matches exact origin", cors.test("https://akbet.pages.dev"));
 ok("CORS matches single-label wildcard origin", cors.test("https://abc123.akbet.pages.dev"));
 ok("CORS blocks foreign origin", !cors.test("https://evil.example.com"));
+const workersCors = parseOrigins("https://akbet1.kedirkufa4.workers.dev");
+ok("CORS matches workers.dev origin", workersCors.test("https://akbet1.kedirkufa4.workers.dev"));
 
 process.exit(fails ? 1 : 0);

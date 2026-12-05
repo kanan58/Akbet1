@@ -56,6 +56,8 @@ ok("Firebase network error is NOT the generic offline text", errorKey("auth/netw
 ok("Firebase config errors explained", errorKey("auth/api-key-not-valid") === "firebaseConfig" && errorKey("auth/unauthorized-domain") === "firebaseConfig");
 ok("API timeout explained", friendly({ code: "API_TIMEOUT" }, "en") === MSG.en.apiTimeout);
 ok("API not configured explained", friendly({ code: "API_NOT_CONFIGURED" }, "en") === MSG.en.apiNotConfigured);
+ok("App Check error translated with detail", friendly({ code: "APP_CHECK_FAILED", status: 401, target: "https://x.onrender.com", path: "/me", origin: "https://akbet1.kedirkufa4.workers.dev" }, "en").startsWith(MSG.en.appCheck));
+ok("TOKEN_INVALID includes API detail when present", friendly({ code: "TOKEN_INVALID", status: 401, target: "https://x.onrender.com", path: "/me", origin: "https://akbet1.kedirkufa4.workers.dev" }, "en").includes("HTTP 401"));
 
 // every key has text in both languages
 for (const k of Object.keys(MSG.en)) ok(`both languages have "${k}"`, !!MSG.en[k as keyof typeof MSG.en] && !!MSG.am[k as keyof typeof MSG.am]);

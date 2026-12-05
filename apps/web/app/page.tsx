@@ -70,7 +70,11 @@ export default function Login() {
       router.replace(homeFor(me.role));
     } catch (e: any) {
       if (e?.code === "EMAIL_NOT_VERIFIED") { setMode("verify"); return; }
-      if (e?.status === 401) { await signOut(auth); setMode("login"); throw e; }
+      if (e?.status === 401 && e?.code !== "APP_CHECK_REQUIRED" && e?.code !== "APP_CHECK_FAILED") {
+        await signOut(auth);
+        setMode("login");
+        throw e;
+      }
       throw e;
     }
   }
