@@ -15,6 +15,7 @@ import {
   receiptVerifyUrl,
   verifyPin,
 } from "./sms.js";
+import { verifyDepositReceipt, assertPayoutReceipt } from "./receiptVerify.js";
 
 const ALLOWED_SLIP_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const REAUTH_WINDOW_SECONDS = 20 * 60;
@@ -72,7 +73,7 @@ function assertStaffOrAssignedAgent(actor: PayActor, assignedAgentId: string, la
   throw new HttpError(403, `Not allowed to manage this ${label}`);
 }
 
-async function releaseDepositCoinsInTx(
+export async function releaseDepositCoinsInTx(
   c: PoolClient,
   d: any,
   opts: {
@@ -243,7 +244,7 @@ export async function getWalletSummary(userId: string) {
 }
 
 // ---------------- deposits ----------------
-export async function createDeposit(
+async function createDepositCore(
   user: { id: string; uid: string },
   b: { agentId: string; amount: number; method: string; reference: string; slipPath?: string; idempotencyKey?: string; simulated?: boolean },
 ) {
@@ -415,6 +416,30 @@ export async function createDeposit(
       bankTxRef,
     };
   }, { duplicateMessage: "This receipt or transaction reference was already submitted" });
+}
+
+// Public entry point: saves the deposit, then (if the SMS match did not release it) checks the
+// receipt with the verifier (Verify.ET) and releases coins only when everything matches.
+export async function createDeposit(
+  user: Parameters<typeof createDepositCore>[0],
+  b: Parameters<typeof createDepositCore>[1],
+) {
+  const r: any = await createDepositCore(user, b);
+  if (r.status !== "pending" || r.isSimulated || r.deduplicated) return r;
+  try {
+    const v = await verifyDepositReceipt(r.id, releaseDepositCoinsInTx);
+    if (v) {
+      return {
+        ...r,
+        status: v.status,
+        verificationStatus: v.verificationStatus ?? r.verificationStatus,
+        verificationMethod: v.verificationMethod ?? r.verificationMethod,
+      };
+    }
+  } catch (e: any) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "Receipt verification failed", detail: String(e?.message ?? e).slice(0, 200) }));
+  }
+  return r;
 }
 
 export async function ingestBankSmsWebhook(b: {
@@ -680,6 +705,8 @@ export async function payWithdrawal(
   id: string,
   opts: { payoutRef?: string; pin?: string } = {},
 ) {
+  // Agents must prove the transfer to the customer (when VERIFIER_ENFORCE_PAYOUT=true) before being credited.
+  await assertPayoutReceipt(actor, id, opts.payoutRef);
   return withTx(async (c) => {
     const q = await c.query("select * from withdraw_requests where id=$1 for update", [id]);
     if (!q.rowCount) throw new HttpError(404, "Request not found");
