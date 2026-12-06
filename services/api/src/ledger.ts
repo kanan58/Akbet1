@@ -2,7 +2,8 @@ import { withTx, HttpError } from "./db.js";
 import { logAdminAudit } from "./audit.js";
 
 // Issues coins to an agent inside a single DB transaction: ledger row + wallet + audit.
-// idempotencyKey makes a retried request safe (no double issue).
+// The agent row is locked FIRST, so a double-tap on a phone waits for the first request,
+// then sees the saved idempotency key and returns the same result instead of issuing twice.
 export async function issueCoins(p: {
   actorId: string;
   actorRole?: string;
@@ -11,20 +12,27 @@ export async function issueCoins(p: {
   idempotencyKey: string;
   note?: string;
 }) {
+  if (!(p.amount > 0)) throw new HttpError(400, "Amount must be greater than zero");
+
   return withTx(async (c) => {
     const lim = await c.query("select value from risk_limits where key = 'max_issue_per_tx'");
-    if (p.amount > Number(lim.rows[0].value))
-      throw new HttpError(400, "Amount above the per-issue limit");
-
-    const dup = await c.query("select id from ledger where idempotency_key = $1", [p.idempotencyKey]);
-    if (dup.rowCount) {
-      return { duplicate: true, ledgerId: dup.rows[0].id };
-    }
+    const cap = Number(lim.rows[0]?.value);
+    if (Number.isFinite(cap) && p.amount > cap) throw new HttpError(400, "Amount above the per-issue limit");
 
     const agent = await c.query(
       "select id from users where id = $1 and role = 'agent' and status = 'active' for update",
       [p.agentId]);
     if (!agent.rowCount) throw new HttpError(404, "Agent not found or not active");
+
+    const dup = await c.query("select id, to_user, amount from ledger where idempotency_key = $1", [p.idempotencyKey]);
+    if (dup.rowCount) {
+      const d = dup.rows[0];
+      if (d.to_user !== p.agentId || Number(d.amount) !== Number(p.amount)) {
+        throw new HttpError(409, "This request key was already used for a different issue", "IDEMPOTENCY_CONFLICT");
+      }
+      const cur = await c.query("select balance from wallets where user_id = $1", [p.agentId]);
+      return { duplicate: true, ledgerId: d.id, agentBalance: cur.rows[0]?.balance ?? "0.00" };
+    }
 
     const prevWallet = await c.query("select balance from wallets where user_id = $1 for update", [p.agentId]);
     const beforeBalance = Number(prevWallet.rows[0]?.balance ?? 0);
