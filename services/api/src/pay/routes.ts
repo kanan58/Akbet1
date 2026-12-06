@@ -106,7 +106,25 @@ payRouter.post("/deposits", requireRole("customer"), async (req, res) => {
   const b = depositBodySchema.parse(req.body);
   // The agent must be active and hold an active account of this method; the canonical code is stored.
   const method = await requireAgentMethod(b.agentId, b.method);
-  res.status(201).json(await P.createDeposit({ id: req.user!.id, uid: req.user!.uid }, { ...b, method }));
+  try {
+    res.status(201).json(await P.createDeposit({ id: req.user!.id, uid: req.user!.uid }, { ...b, method }));
+  } catch (e: any) {
+    // A raw Postgres error (schema mismatch, missing column, constraint) would otherwise be a silent 500.
+    // Log exactly what failed so it is visible in the Render logs, and give the customer a clear message.
+    if (!(e instanceof HttpError) && typeof e?.code === "string" && /^[0-9A-Z]{5}$/.test(e.code)) {
+      console.error(JSON.stringify({
+        severity: "ERROR",
+        message: "POST /pay/deposits database error",
+        pgCode: e.code,
+        table: e.table,
+        column: e.column,
+        constraint: e.constraint,
+        detail: String(e.detail ?? e.message).slice(0, 300),
+      }));
+      throw new HttpError(500, "Deposit could not be saved. Please try again or contact support.", "DEPOSIT_DB_ERROR");
+    }
+    throw e;
+  }
 });
 
 payRouter.post("/deposits/simulate", requireRole("customer"), async (req, res) => {
