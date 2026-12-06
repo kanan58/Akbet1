@@ -21,6 +21,7 @@ import {
   useLang,
 } from "../../ui";
 import AgentCoinDeskPanel from "../../admin/AgentDashboard";
+import { AgentCoinsPanel } from "../AgentCoinsPanel";
 
 const L = {
   en: {
@@ -437,7 +438,12 @@ export default function AgentDashboard() {
         </>
       )}
 
-      {tab === "coindesk" && <AgentCoinDeskPanel />}
+      {tab === "coindesk" && (
+        <>
+          <AgentCoinsPanel />
+          <AgentCoinDeskPanel />
+        </>
+      )}
     </main>
   );
 }
