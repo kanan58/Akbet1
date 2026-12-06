@@ -2,12 +2,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
-  createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail,
-  signInWithEmailAndPassword, signOut,
+  createUserWithEmailAndPassword, GoogleAuthProvider, sendEmailVerification, sendPasswordResetEmail,
+  signInWithEmailAndPassword, signInWithPopup, signOut,
 } from "firebase/auth";
 import { auth, api, configIssues, explainError } from "../src/lib/firebase";
 import { FormField, StatusNotice, ThemeSwitch, homeFor, useLang } from "../src/ui";
 import { emailProblem, passwordProblem } from "../src/lib/authErrors";
+import { PENDING_PHONE_KEY, normalizePhone } from "../src/lib/phone";
 
 const T = {
   en: {
@@ -20,6 +21,10 @@ const T = {
     other: "Use a different account", sentAgain: "Link sent. Check your inbox and spam folder.",
     verifyText: "We sent a link to confirm your email address to",
     verifyThen: "Open it, then tap Continue.", footer: "18+ only. Play responsibly.",
+    phone: "Phone number", phoneHint: "Ethiopian mobile, for example 0912345678",
+    phoneBad: "Enter a valid Ethiopian mobile number (09... or 07...).",
+    google: "Continue with Google", or: "or",
+    inApp: "Google sign-in does not work inside some apps (Telegram, Facebook, Instagram). If it fails, open this page in Safari or Chrome.",
   },
   am: {
     login: "ይግቡ", register: "መለያ ፍጠር", email: "ኢሜይል", password: "የይለፍ ቃል", confirm: "የይለፍ ቃል ያረጋግጡ",
@@ -31,6 +36,10 @@ const T = {
     other: "ሌላ መለያ ይጠቀሙ", sentAgain: "ሊንኩ ተልኳል። የገቢ መልዕክት ሳጥንዎን እና የአይፈለጌ መልዕክት ሳጥንን ይመልከቱ።",
     verifyText: "ኢሜይልዎን ለማረጋገጥ ሊንክ ወደዚህ ልከናል፦",
     verifyThen: "ሊንኩን ይክፈቱ፣ ከዚያ ቀጥል ይጫኑ።", footer: "ከ18 ዓመት በላይ ብቻ። በኃላፊነት ይጫወቱ።",
+    phone: "ስልክ ቁጥር", phoneHint: "የኢትዮጵያ ሞባይል ቁጥር፣ ለምሳሌ 0912345678",
+    phoneBad: "ትክክለኛ የኢትዮጵያ ሞባይል ቁጥር ያስገቡ (09... ወይም 07...)።",
+    google: "በ Google ይቀጥሉ", or: "ወይም",
+    inApp: "Google መግቢያ በአንዳንድ መተግበሪያዎች (ቴሌግራም፣ ፌስቡክ፣ ኢንስታግራም) ውስጥ አይሰራም። ካልሰራ፣ ይህን ገጽ በ Safari ወይም Chrome ይክፈቱ።",
   },
 };
 
@@ -42,6 +51,7 @@ export default function Login() {
   const s = T[lang];
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
@@ -50,8 +60,14 @@ export default function Login() {
   const [wait, setWait] = useState(0);
   const [mounted, setMounted] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
+  const [inApp, setInApp] = useState(false);
 
-  useEffect(() => { setMounted(true); setIssues(configIssues()); }, []);
+  useEffect(() => {
+    setMounted(true);
+    setIssues(configIssues());
+    // Best-effort guess: Google refuses sign-in inside many in-app browsers.
+    setInApp(/FBAN|FBAV|Instagram|Telegram|Snapchat|TikTok|Line\/|MicroMessenger|; wv\)/i.test(navigator.userAgent));
+  }, []);
   useEffect(() => { if (wait <= 0) return; const t = setTimeout(() => setWait(wait - 1), 1000); return () => clearTimeout(t); }, [wait]);
 
   useEffect(() => {
@@ -64,6 +80,8 @@ export default function Login() {
     })();
   }, []);
 
+  // Customers with an unconfirmed email now get in ("limited mode": they can look around but not deposit, bet or withdraw).
+  // Staff still need a confirmed email, so for them the API answers EMAIL_NOT_VERIFIED and the "check your email" step shows.
   async function enter() {
     try {
       const me = await api("/me");
@@ -88,7 +106,8 @@ export default function Login() {
       await fn();
     } catch (e: any) {
       console.warn("[AKbet] login flow failed:", e?.code, e?.message, e);
-      setNote({ ok: false, text: e?.code === "app/config" ? e.message : await explainError(e, lang) });
+      const own = e?.code === "app/config" || e?.code === "app/msg";   // texts we wrote ourselves
+      setNote({ ok: false, text: own ? e.message : await explainError(e, lang) });
     }
     setBusy(false);
   };
@@ -102,13 +121,28 @@ export default function Login() {
 
   const doRegister = () => run(async () => {
     if (emailProblem(email)) throw { code: "auth/invalid-email" };
+    const phoneOk = normalizePhone(phone);
+    if (!phoneOk) throw { code: "app/msg", message: s.phoneBad };   // checked BEFORE the account is created
     if (passwordProblem(password)) throw { code: "auth/weak-password" };
     if (password !== confirm) throw { code: "app/mismatch" };
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    // The phone is saved to the account only after the email is confirmed (so nobody can park someone else's
+    // number with an unconfirmed account). Until then it waits on this device; the banner saves it.
+    try { localStorage.setItem(PENDING_PHONE_KEY, phoneOk); } catch {}
     try { await sendEmailVerification(cred.user); setWait(30); } catch {}
-    // The account now exists: move to the "check your email" step first, so that a slow/unreachable API
-    // cannot leave the person on the register form (where retrying would say "email already in use").
+    // The account now exists: signed in automatically. If the API is slow or unreachable the person must not be
+    // left on the register form (retrying would say "email already in use").
     setMode("verify");
+    await enter();
+  });
+
+  const doGoogle = () => run(async () => {
+    try {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    } catch (e: any) {
+      if (e?.code === "auth/popup-closed-by-user" || e?.code === "auth/cancelled-popup-request") return;   // person changed their mind
+      throw e;
+    }
     await enter();
   });
 
@@ -207,6 +241,23 @@ export default function Login() {
               />
             </FormField>
 
+            {mode === "register" && (
+              <FormField label={s.phone} htmlFor="phone">
+                <input
+                  id="phone"
+                  className="input"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  suppressHydrationWarning
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="09XXXXXXXX"
+                />
+                <small className="muted">{s.phoneHint}</small>
+              </FormField>
+            )}
+
             {mode !== "reset" && (
               <FormField label={s.password} htmlFor="pw">
                 <input
@@ -244,6 +295,14 @@ export default function Login() {
             <button className="btn block" type="submit" disabled={busy}>
               {mode === "login" ? s.login : mode === "register" ? s.register : s.sendReset}
             </button>
+
+            {mode !== "reset" && (
+              <>
+                <p className="muted" style={{ textAlign: "center", margin: "12px 0" }}>{s.or}</p>
+                <button className="btn block ghost" type="button" disabled={busy} onClick={doGoogle}>{s.google}</button>
+                {inApp && <p className="muted" style={{ marginTop: 8 }}>{s.inApp}</p>}
+              </>
+            )}
 
             {mode === "login" && <button className="linkbtn" type="button" onClick={() => go("reset")}>{s.forgot}</button>}
             {mode === "reset" && <button className="linkbtn" type="button" onClick={() => go("login")}>{s.back}</button>}
