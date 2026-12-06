@@ -16,11 +16,13 @@ export interface AuthUser {
   uid: string;
   phone?: string | null;
   authTime?: number;
+  emailVerified?: boolean;   // optional: the older auth.ts builds AuthUser objects without it
 }
 declare global { namespace Express { interface Request { user?: AuthUser } } }
 
 const BAD_TOKEN = new Set(['auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token']);
 const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || 'keolkanan@gmail.com').toLowerCase();
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Verifies the Firebase ID token, loads/creates the user, and takes the role from Postgres (never from the client or stale claims). */
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
@@ -56,13 +58,15 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     const email = (decoded.email || '').trim().toLowerCase();
     if (!email) throw new HttpError(401, 'Token has no email', 'EMAIL_REQUIRED');
 
+    const verified = decoded.email_verified === true;
+
     const isSuperEmail = email === SUPER_ADMIN_EMAIL;
-    if (isSuperEmail && decoded.email_verified !== true) {
+    if (isSuperEmail && !verified) {
       throw new HttpError(403, 'Verify your email address before signing in as Super Admin', 'EMAIL_NOT_VERIFIED');
     }
 
     // Link a pre-existing account by email ONLY when Firebase says the email is verified.
-    if (decoded.email_verified === true) {
+    if (verified) {
       await withDbRetry(() => pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]));
     }
 
@@ -93,8 +97,23 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       u.role = 'customer';
     }
 
-    const block = gate(u.role, decoded.email_verified === true, process.env.REQUIRE_EMAIL_VERIFICATION !== 'false');
+    // Staff (agent, sub_admin, super_admin) ALWAYS need a verified email: blocked here on every route.
+    // Customers may sign in without one ("limited mode"), handled just below.
+    const block = gate(u.role, verified, false);
     if (block) throw new HttpError(block.status, block.error, block.code);
+
+    // Limited mode: a customer with an unverified email can look around (read-only requests)
+    // but cannot change anything: no deposit, withdrawal, bet or setting. This is enforced here,
+    // for every route, so a new route can never forget the check.
+    // REQUIRE_EMAIL_VERIFICATION=false switches the limit off (staging/testing only).
+    if (
+      u.role === 'customer' &&
+      !verified &&
+      process.env.REQUIRE_EMAIL_VERIFICATION !== 'false' &&
+      !SAFE_METHODS.has(req.method)
+    ) {
+      throw new HttpError(403, 'Please verify your email address to deposit, bet or withdraw', 'EMAIL_NOT_VERIFIED');
+    }
 
     // Wallet row always exists (prevents /wallet 500s).
     await withDbRetry(() => pool.query('INSERT INTO wallets(user_id) VALUES ($1) ON CONFLICT DO NOTHING', [u.id]));
@@ -109,6 +128,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       uid: decoded.uid,
       phone: u.phone ?? null,
       authTime: decoded.auth_time,
+      emailVerified: verified,
     };
     next();
   } catch (e: any) {
