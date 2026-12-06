@@ -19,6 +19,7 @@ import {
   useLang,
 } from "../../ui";
 import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
+import { AdminAgentCoins } from "../AdminAgentCoins";
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -609,7 +610,12 @@ export default function SuperAdminDashboard() {
         ))}
       </div>
       {tab === "Overview" && <OverviewTab lang={lang} />}
-      {tab === "StaffSlots" && <AdminStaffCoinPanel />}
+      {tab === "StaffSlots" && (
+        <>
+          <AdminAgentCoins />
+          <AdminStaffCoinPanel />
+        </>
+      )}
       {tab === "Users" && <UsersAndRolesTab lang={lang} />}
       {tab === "Coins" && <CoinsTab lang={lang} />}
       {tab === "Games" && <GamesTab lang={lang} />}
