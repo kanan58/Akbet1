@@ -1,7 +1,8 @@
 import type { PoolClient } from "pg";
 import { pool, withTx, HttpError } from "../db.js";
 import { getAutoReleaseMaxEtb, normalizeTxRef } from "./sms.js";
-import { VERIFIER_PROVIDER, isVerifierEnabled, last4, requireReceiver, verifyReceipt } from "./verifier.js";
+import { VERIFIER_PROVIDER, accountSuffix8, isVerifierEnabled, last4, requireReceiver, verifyReceipt } from "./verifier.js";
+import { normalizeMethodKind } from "./methods.js";
 
 type ReleaseFn = (c: PoolClient, d: any, opts: any) => Promise<unknown>;
 
@@ -37,7 +38,20 @@ export async function verifyDepositReceipt(depositId: string, release: ReleaseFn
   const sameKind = mq.rows.filter((m) => String(m.kind).toLowerCase() === String(d.method).toLowerCase());
   const accounts = (sameKind.length ? sameKind : mq.rows).map((m) => String(m.account_number));
 
-  const res = await verifyReceipt(d.method, d.bank_tx_ref ?? d.reference, d.id);
+  // Older CBE "FT" references can only be looked up together with the receiver's account (last 8 digits).
+  const kind = normalizeMethodKind(d.method) ?? String(d.method);
+  const suffixes = kind === "cbe"
+    ? [...new Set(accounts.map((a) => accountSuffix8(a)).filter((x): x is string => !!x))].slice(0, 3)
+    : [];
+  const ref = d.bank_tx_ref ?? d.reference;
+  const res = await (async () => {
+    let r = await verifyReceipt(kind, ref, suffixes[0] ? `${d.id}:${suffixes[0]}` : d.id, suffixes[0] ? { accountSuffix: suffixes[0] } : undefined);
+    for (const sfx of suffixes.slice(1)) {
+      if (r.outcome === "verified") break;
+      r = await verifyReceipt(kind, ref, `${d.id}:${sfx}`, { accountSuffix: sfx });
+    }
+    return r;
+  })();
   console.info(JSON.stringify({
     severity: "INFO",
     message: "Receipt verification result",
@@ -101,7 +115,8 @@ export async function verifyDepositReceipt(depositId: string, release: ReleaseFn
       await alert("receipt_amount_mismatch", { claimed: amount, receipt: res.amount });
       return mark("RECEIPT_AMOUNT_MISMATCH", false);
     }
-    const rm = receiverMatches(res.receiverAccount, accounts);
+    let rm = receiverMatches(res.receiverAccount, accounts);
+    if (rm === null && res.receiverConfirmedByLookup) rm = true; // receipt was fetched with the agent's own account
     if (rm === false) {
       await alert("receipt_receiver_mismatch", { receiver: res.receiverAccount });
       return mark("RECEIPT_RECEIVER_MISMATCH", false);
@@ -161,7 +176,14 @@ export async function assertPayoutReceipt(actor: { id: string; role: string }, w
   );
   if (reused.rowCount) throw new HttpError(409, "This receipt number was already used", "PAYOUT_REF_REUSED");
 
-  const res = await verifyReceipt(w.method, ref, "wd:" + withdrawalId);
+  const payKind = normalizeMethodKind(w.method) ?? String(w.method);
+  const payoutSfx = payKind === "cbe" ? accountSuffix8(String(w.account_number)) : null;
+  const res = await verifyReceipt(
+    payKind,
+    ref,
+    payoutSfx ? `wd:${withdrawalId}:${payoutSfx}` : "wd:" + withdrawalId,
+    payoutSfx ? { accountSuffix: payoutSfx } : undefined,
+  );
   const store = (status: string, raw: unknown) =>
     pool.query("update withdraw_requests set payout_verifier_status = $2, payout_verifier_response = $3 where id = $1", [
       withdrawalId,
@@ -181,7 +203,9 @@ export async function assertPayoutReceipt(actor: { id: string; role: string }, w
     await store("RECEIPT_AMOUNT_MISMATCH", res.raw);
     throw new HttpError(400, "Receipt amount does not match this withdrawal", "PAYOUT_AMOUNT_MISMATCH");
   }
-  if (receiverMatches(res.receiverAccount, [String(w.account_number)]) !== true) {
+  let payRm = receiverMatches(res.receiverAccount, [String(w.account_number)]);
+  if (payRm === null && res.receiverConfirmedByLookup) payRm = true;
+  if (payRm !== true) {
     await store("RECEIPT_RECEIVER_UNCONFIRMED", res.raw);
     throw new HttpError(400, "Receipt receiver does not match the customer's account", "PAYOUT_RECEIVER_MISMATCH");
   }
