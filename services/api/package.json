@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node scripts/migrate.mjs && node dist/index.js",
     "sim": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/sim.ts",
     "test:sports": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/sports-test.ts",
     "migrate": "node scripts/migrate.mjs",
