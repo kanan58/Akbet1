@@ -18,7 +18,14 @@ function receiverMatches(receiver: string | null, accounts: string[]): boolean |
 
 // Deposit: called AFTER the deposit row is committed. The network call happens outside any DB transaction.
 export async function verifyDepositReceipt(depositId: string, release: ReleaseFn) {
-  if (!isVerifierEnabled()) return null;
+  if (!isVerifierEnabled()) {
+    console.info(JSON.stringify({
+      severity: "INFO",
+      message: "Receipt verifier is OFF: set VERIFIER_PROVIDER=verifyet and VERIFY_ET_API_KEY on the server",
+      depositId,
+    }));
+    return null;
+  }
   const dq = await pool.query("select * from deposit_requests where id = $1", [depositId]);
   const d = dq.rows[0];
   if (!d || d.status !== "pending" || d.is_simulated) return null;
@@ -31,6 +38,14 @@ export async function verifyDepositReceipt(depositId: string, release: ReleaseFn
   const accounts = (sameKind.length ? sameKind : mq.rows).map((m) => String(m.account_number));
 
   const res = await verifyReceipt(d.method, d.bank_tx_ref ?? d.reference, d.id);
+  console.info(JSON.stringify({
+    severity: "INFO",
+    message: "Receipt verification result",
+    depositId,
+    method: d.method,
+    outcome: res.outcome,
+    error: res.outcome === "error" ? res.error : undefined,
+  }));
 
   return withTx(async (c) => {
     const lq = await c.query("select * from deposit_requests where id = $1 for update", [depositId]);
@@ -45,6 +60,7 @@ export async function verifyDepositReceipt(depositId: string, release: ReleaseFn
     const amount = Number(cur.amount);
 
     const mark = async (code: string, verified: boolean) => {
+      console.info(JSON.stringify({ severity: "INFO", message: "Deposit left pending", depositId, verificationStatus: code }));
       await c.query(
         `update deposit_requests
          set verification_status = $2,
