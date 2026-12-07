@@ -667,15 +667,46 @@ export async function createWithdrawal(
         throw new HttpError(400, `Bet ${(need - Number(t.rows[0].bets)).toFixed(2)} more before withdrawing`);
     }
 
+    // ---- payout-account fraud controls (migration 015) ----
+    // 1) A payout account that has never been paid out for this customer can be held for new_payout_hold_hours.
+    // 2) The same payout account used by different customers raises a (non-blocking) fraud alert.
+    const payoutNorm = b.accountNumber.replace(/\D/g, "");
+    let releaseAfter: Date | null = null;
+    if (payoutNorm.length >= 6) {
+      const holdHours = Number(lim.new_payout_hold_hours ?? 0);
+      if (holdHours > 0) {
+        const proven = await c.query(
+          `select 1 from withdraw_requests
+           where customer_id = $1 and status = 'paid'
+             and regexp_replace(account_number, '\\D', '', 'g') = $2 limit 1`,
+          [customerId, payoutNorm],
+        );
+        if (!proven.rowCount) releaseAfter = new Date(Date.now() + holdHours * 3_600_000);
+      }
+      const shared = await c.query(
+        `select count(distinct customer_id)::int n from withdraw_requests
+         where customer_id <> $1 and regexp_replace(account_number, '\\D', '', 'g') = $2`,
+        [customerId, payoutNorm],
+      );
+      if (shared.rows[0].n > 0) {
+        await c.query(
+          `insert into fraud_alerts(type, user_id, details)
+           select 'shared_payout_account', $1, $2::jsonb
+           where not exists (select 1 from fraud_alerts where user_id = $1 and type = 'shared_payout_account' and not resolved)`,
+          [customerId, JSON.stringify({ accountLast4: payoutNorm.slice(-4), otherCustomers: shared.rows[0].n })],
+        );
+      }
+    }
+
     const id = randomUUID();
     await addToWallet(c, customerId, -b.amount);
     await ledger(c, { from: customerId, to: null, amount: b.amount, type: "withdraw", ref: id, key: "wd-hold:" + id, by: customerId });
     await c.query(
-      `insert into withdraw_requests(id, customer_id, agent_id, amount, method, account_number, idempotency_key)
-       values ($1,$2,$3,$4,$5,$6,$7)`,
-      [id, customerId, b.agentId, b.amount, b.method, b.accountNumber, b.idempotencyKey ?? null],
+      `insert into withdraw_requests(id, customer_id, agent_id, amount, method, account_number, idempotency_key, release_after)
+       values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [id, customerId, b.agentId, b.amount, b.method, b.accountNumber, b.idempotencyKey ?? null, releaseAfter],
     );
-    return { id, status: "pending" };
+    return { id, status: "pending", ...(releaseAfter ? { releaseAfter: releaseAfter.toISOString() } : {}) };
   }, { duplicateMessage: "Duplicate withdrawal request" });
 }
 
@@ -713,6 +744,13 @@ export async function payWithdrawal(
     const w = q.rows[0];
     assertStaffOrAssignedAgent(actor, w.agent_id, "withdrawal");
     if (w.status !== "pending") throw new HttpError(400, "Already decided");
+    if (w.release_after && new Date(w.release_after).getTime() > Date.now()) {
+      throw new HttpError(
+        409,
+        `New payout account: this withdrawal can be paid after ${new Date(w.release_after).toISOString()}`,
+        "PAYOUT_HOLD",
+      );
+    }
 
     const actorRow = await c.query("select agent_pin_hash from users where id = $1", [actor.id]);
     const pinHash = actorRow.rows[0]?.agent_pin_hash as string | null | undefined;
