@@ -15,6 +15,7 @@ import { adminRouter } from "./routes/admin.js";
 import { agentRouter as newAgentRouter } from "./routes/agent.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
+import { expireStaleRounds } from "./games/play.js";
 import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
 import { normalizeEmail } from "./authGate.js";
 import { sportsRouter, opsSportsRouter, jobsRouter } from "./sports/routes.js";
@@ -212,6 +213,16 @@ const port = Number(process.env.PORT) || 8080;
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(JSON.stringify({ severity: "INFO", message: `AKbet API listening on 0.0.0.0:${port}` }));
 });
+
+// Close rounds a player abandoned (Mines/Crash). Set ROUND_EXPIRY_HOURS=0 to switch this off.
+const ROUND_EXPIRY_HOURS = Number(process.env.ROUND_EXPIRY_HOURS ?? 24);
+if (ROUND_EXPIRY_HOURS > 0) {
+  const sweep = () => expireStaleRounds(ROUND_EXPIRY_HOURS)
+    .then((r) => { if (r.closed) console.log(JSON.stringify({ severity: "INFO", message: "Closed abandoned game rounds", ...r })); })
+    .catch((e) => console.warn(JSON.stringify({ severity: "WARNING", message: "Abandoned-round sweep failed", detail: String(e?.message ?? e).slice(0, 200) })));
+  setTimeout(sweep, 60_000).unref();
+  setInterval(sweep, 30 * 60_000).unref();
+}
 
 // Keep-alive longer than Render's reverse proxy timeout to prevent intermittent 502s.
 server.keepAliveTimeout = 65_000;
