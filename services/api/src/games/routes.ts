@@ -80,7 +80,7 @@ adminGamesRouter.get("/", async (_req, res) => {
 });
 adminGamesRouter.put("/:id", async (req, res) => {
   const b = z.object({
-    rtp: z.number().min(50).max(99),
+    rtp: z.number().min(50).max(100),
     showRtp: z.boolean(),
     minBet: z.number().positive(),
     maxBet: z.number().positive(),
