@@ -12,7 +12,7 @@ import { authenticate, requireRole, subAdminReadOnly, errorHandler } from "./aut
 import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
 import { adminRouter } from "./routes/admin.js";
-import { agentRouter as newAgentRouter, customerRouter } from "./routes/agent.js";
+import { agentRouter as newAgentRouter } from "./routes/agent.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
 import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
@@ -185,7 +185,8 @@ app.post("/admin/freeze", staffNetwork, requireRole("super_admin", "sub_admin"),
 });
 
 app.use("/pay", perUser(60), payRouter);
-app.use("/customer", perUser(60), customerRouter);
+// The old /customer/deposits and /customer/withdrawals routes are removed on purpose: they skipped the turnover rule,
+// withdrawal limits, PIN, wallet lock and payout checks. All money movement goes through /pay (the audited path).
 app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);
 app.use("/monitor", staffNetwork, monitorRouter);
 app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
