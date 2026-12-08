@@ -139,10 +139,25 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 export const requireRole = (...roles: Role[]) => (req: Request, _res: Response, next: NextFunction) =>
   req.user && roles.includes(req.user.role) ? next() : next(new HttpError(403, 'Forbidden'));
 
-/** Global guard: sub_admins may only read. Mount right after authenticate. */
+/**
+ * The only write actions a sub_admin may perform. Everything else is read-only.
+ * Least privilege: sub-admins can stop trouble (freeze, suspend a match, resolve an alert)
+ * but cannot move coins, settle or void bets, reassign customers, or UNFREEZE (super admin only).
+ */
+const SUB_ADMIN_ALLOWED_WRITES: RegExp[] = [
+  /^\/admin\/freeze$/,
+  /^\/(ops|sub-admin)\/users\/[0-9a-fA-F-]{36}\/freeze$/,
+  /^\/(ops|sub-admin)\/alerts\/[^/]+\/resolve$/,
+  /^\/(ops|sub-admin)\/sports\/events\/[^/]+\/suspend$/,
+];
+
+/** Global guard: sub_admins may read, plus the small allow-list above. Mount right after authenticate. */
 export function subAdminReadOnly(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.role === 'sub_admin' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-    return next(new HttpError(403, 'Sub-admins have read-only access'));
+    const path = req.path.replace(/\/+$/, '');
+    if (!SUB_ADMIN_ALLOWED_WRITES.some((re) => re.test(path))) {
+      return next(new HttpError(403, 'Sub-admins have read-only access for this action'));
+    }
   }
   next();
 }
