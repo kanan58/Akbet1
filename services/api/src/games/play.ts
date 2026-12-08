@@ -57,6 +57,15 @@ async function credit(c: PoolClient, userId: string, amount: number, roundId: st
      values (null, $1, $2, 'win', $3, $4, $1)`, [userId, amount, roundId, "win:" + roundId]);
 }
 
+// A voided round (player never played) gives the stake back as a 'refund', which does NOT count as wagered turnover.
+async function refundVoidedBet(c: PoolClient, userId: string, amount: number, roundId: string) {
+  if (amount <= 0) return;
+  await c.query("update wallets set balance = balance + $2 where user_id = $1", [userId, amount]);
+  await c.query(
+    `insert into ledger(from_user, to_user, amount, type, ref_id, idempotency_key, created_by)
+     values (null, $1, $2, 'refund', $3, $4, $1)`, [userId, amount, roundId, "void:" + roundId]);
+}
+
 const balanceOf = async (c: PoolClient, userId: string) =>
   (await c.query("select balance from wallets where user_id = $1", [userId])).rows[0].balance as string;
 
@@ -481,4 +490,50 @@ export async function recentHistory(userId: string, limit = 20) {
     createdAt: r.created_at,
     settledAt: r.settled_at,
   }));
+}
+
+/**
+ * Closes rounds a player walked away from. Only Mines and Crash can stay open (other games settle at once).
+ *  - Crash:  the crash point passed long ago, so the round is lost (same rule used when a new round is started).
+ *  - Mines with at least one safe pick: cashed out at the multiplier reached so far.
+ *  - Mines with no picks: the bet is refunded (as a 'refund', not counted as wagered), because the player never actually played.
+ * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
+ */
+export async function expireStaleRounds(hours = 24, batch = 200) {
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0 };
+  const stale = await pool.query(
+    `select id from game_rounds
+     where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
+     order by created_at limit $2`,
+    [hours, batch],
+  );
+  for (const row of stale.rows) {
+    await withTx(async (c) => {
+      const q = await c.query("select * from game_rounds where id = $1 and status = 'open' for update skip locked", [row.id]);
+      if (!q.rowCount) return;
+      const r = q.rows[0];
+      if (r.game_id === "crash") {
+        const result = { crashPoint: r.state.crashPoint, expired: true };
+        const proof = r.state.seed ? E.signRoundProof(r.state.seed, r.id, "crash", result, Number(r.rtp_used)) : undefined;
+        await finish(c, r, "lost", 0, 0, r.state, result, proof);
+        out.crashLost++;
+      } else if (r.game_id === "mines") {
+        if (r.state.picks.length > 0) {
+          await minesCashoutIn(c, r.user_id, r);
+          out.minesCashedOut++;
+        } else {
+          const bet = Number(r.bet);
+          await refundVoidedBet(c, r.user_id, bet, r.id);
+          const result = { mines: r.state.mines, picks: [], expired: true };
+          const proof = r.state.seed ? E.signRoundProof(r.state.seed, r.id, "mines", result, Number(r.rtp_used)) : undefined;
+          await finish(c, r, "push", bet, 1, r.state, result, proof);
+          out.minesRefunded++;
+        }
+      } else {
+        return;
+      }
+      out.closed++;
+    });
+  }
+  return out;
 }
