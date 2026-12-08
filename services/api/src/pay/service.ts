@@ -208,7 +208,9 @@ export async function getWalletSummary(userId: string) {
       pool.query("select wallet_locked, fraud_strikes from users where id = $1", [userId]),
       pool.query("select key, value from risk_limits where key in ('min_withdraw','daily_withdraw_limit','withdraw_turnover_x','min_deposit','max_deposit')"),
       pool.query(
-        `select coalesce(sum(amount) filter (where type='bet' and from_user=$1),0) bets,
+        `select coalesce(sum(amount) filter (where type='bet' and from_user=$1),0)
+                  - (select coalesce(sum(l.amount),0) from ledger l join game_rounds g on g.id = l.ref_id
+                     where l.type = 'refund' and l.to_user = $1 and g.user_id = $1) bets,
                 coalesce(sum(amount) filter (where type='deposit' and to_user=$1),0) deps
          from ledger where from_user = $1 or to_user = $1`,
         [userId],
@@ -659,7 +661,9 @@ export async function createWithdrawal(
 
     if (lim.withdraw_turnover_x > 0) {
       const t = await c.query(
-        `select coalesce(sum(amount) filter (where type='bet' and from_user=$1),0) bets,
+        `select coalesce(sum(amount) filter (where type='bet' and from_user=$1),0)
+                  - (select coalesce(sum(l.amount),0) from ledger l join game_rounds g on g.id = l.ref_id
+                     where l.type = 'refund' and l.to_user = $1 and g.user_id = $1) bets,
                 coalesce(sum(amount) filter (where type='deposit' and to_user=$1),0) deps
          from ledger where from_user = $1 or to_user = $1`, [customerId]);
       const need = Number(t.rows[0].deps) * lim.withdraw_turnover_x;
