@@ -1,0 +1,87 @@
+/* Multi Hot 5 – pure CSS reels. No images, no libraries. */
+.mh5x-board { position: relative; display: grid; grid-template-columns: 1fr 84px; gap: 10px; margin: 8px 0 10px; }
+.mh5x-reels {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+}
+.mh5x-reel {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1 / 3;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+.mh5x-strip { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; }
+.mh5x-strip.spin { animation: mh5x-scroll 0.42s linear infinite; filter: blur(1.3px); will-change: transform; }
+.mh5x-quick .mh5x-strip.spin { animation-duration: 0.26s; }
+.mh5x-strip.drop { animation: mh5x-drop 0.24s ease-out; }
+@keyframes mh5x-scroll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@keyframes mh5x-drop { 0% { transform: translateY(-12%); } 60% { transform: translateY(3%); } 100% { transform: translateY(0); } }
+
+.mh5x-cell { aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center; padding: 8%; }
+.mh5x-sym { width: 100%; height: 100%; display: block; }
+.mh5x-cell.win { background: var(--accent-gold-soft); box-shadow: inset 0 0 0 2px var(--accent-gold); animation: mh5x-pulse 0.55s ease-in-out 3; }
+.mh5x-reels.has-win .mh5x-cell:not(.win) { opacity: 0.4; }
+@keyframes mh5x-pulse { 50% { transform: scale(1.07); } }
+
+.mh5x-lines { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); pointer-events: none; }
+.mh5x-lines polyline {
+  fill: none;
+  stroke: var(--accent-gold);
+  stroke-width: 0.07;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 4;
+  stroke-dashoffset: 4;
+  animation: mh5x-draw 0.45s ease-out forwards;
+  filter: drop-shadow(0 0 0.05px #000);
+}
+@keyframes mh5x-draw { to { stroke-dashoffset: 0; } }
+
+.mh5x-hot {
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #271a3d, #121a2d);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 8px 6px; text-align: center;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.mh5x-hot.on { border-color: var(--accent-gold); box-shadow: 0 0 16px rgba(245, 183, 24, 0.4); background: linear-gradient(180deg, #4b2a06, #271605); animation: mh5x-pulse 0.55s ease-in-out 3; }
+.mh5x-hot-num { font-size: 28px; font-weight: 900; line-height: 1; color: var(--accent-gold); }
+.mh5x-hot-txt { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; color: #fde68a; margin-top: 4px; }
+
+.mh5x-result { border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--bg-surface); padding: 10px 12px; margin-bottom: 10px; animation: mh5x-pop 0.25s ease-out; }
+.mh5x-result.win { border-color: var(--accent-gold); background: var(--accent-gold-soft); }
+.mh5x-result.push { border-color: var(--accent-cyan); }
+.mh5x-result-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.mh5x-result-big { font-size: 20px; font-weight: 900; }
+.mh5x-result.win .mh5x-result-big { color: var(--accent-gold); }
+.mh5x-result-lines { display: grid; gap: 4px; margin-top: 8px; font-size: 13px; }
+.mh5x-result-line { display: flex; align-items: center; gap: 8px; }
+.mh5x-result-line .mh5x-sym { width: 22px; height: 22px; flex: none; }
+.mh5x-result-line b { margin-left: auto; }
+@keyframes mh5x-pop { from { transform: scale(0.97); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+.mh5x-stake { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr; gap: 6px; margin-bottom: 8px; align-items: stretch; }
+.mh5x-stake .btn { min-height: 44px; padding: 6px 4px; font-size: 13px; }
+.mh5x-stake-input { text-align: center; font-weight: 800; font-size: 16px; min-width: 0; }
+.mh5x-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.mh5x-tools .btn[aria-pressed="true"] { border-color: var(--accent-gold); color: var(--accent-gold); }
+.mh5x-spin { min-height: 54px; font-size: 18px; font-weight: 900; letter-spacing: 0.04em; }
+
+@media (max-width: 380px) {
+  .mh5x-board { grid-template-columns: 1fr 70px; gap: 8px; }
+  .mh5x-hot-num { font-size: 22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mh5x-strip.spin { animation: none; filter: none; }
+  .mh5x-strip.drop, .mh5x-cell.win, .mh5x-hot.on, .mh5x-result { animation: none; }
+  .mh5x-lines polyline { animation: none; stroke-dashoffset: 0; }
+}
