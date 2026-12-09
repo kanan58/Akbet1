@@ -119,7 +119,54 @@ async function finish(
 }
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
+// The stored result of an earlier spin that used the same idempotency key (never charges again).
+async function dedupResponse(c: PoolClient, userId: string, existing: any) {
+  const bal = await balanceOf(c, userId);
+  if (existing.response_payload) {
+    return { ...existing.response_payload, balance: bal, deduplicated: true };
+  }
+  return {
+    roundId: existing.id,
+    game: existing.game_id,
+    bet: Number(existing.bet),
+    status: existing.status,
+    won: existing.status === "won",
+    push: existing.status === "push",
+    multiplier: Number(existing.multiplier),
+    payout: Number(existing.payout),
+    outcome: existing.result,
+    ...(existing.result ?? {}),
+    proof: existing.round_proof ?? undefined,
+    balance: bal,
+    deduplicated: true,
+  };
+}
+
+// Two identical requests at the same moment: one commits, the other hits the unique index and rolls back
+// completely (nothing is charged twice). Instead of an error, the loser now gets the winner's stored result.
 export async function playInstant(
+  userId: string,
+  game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5",
+  amount: number,
+  params: any,
+  idempotencyKey?: string,
+) {
+  try {
+    return await playInstantOnce(userId, game, amount, params, idempotencyKey);
+  } catch (e: any) {
+    // withTx turns a duplicate-key error into HttpError 409, so match on that (the raw pg code is gone by now).
+    if (idempotencyKey && e instanceof HttpError && e.status === 409) {
+      const again = await tx(async (c) => {
+        const existing = await findIdempotent(c, userId, idempotencyKey);
+        return existing ? dedupResponse(c, userId, existing) : null;
+      });
+      if (again) return again;
+    }
+    throw e;
+  }
+}
+
+async function playInstantOnce(
   userId: string,
   game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5",
   amount: number,
@@ -128,27 +175,7 @@ export async function playInstant(
 ) {
   return tx(async (c) => {
     const existing = await findIdempotent(c, userId, idempotencyKey);
-    if (existing) {
-      const bal = await balanceOf(c, userId);
-      if (existing.response_payload) {
-        return { ...existing.response_payload, balance: bal, deduplicated: true };
-      }
-      return {
-        roundId: existing.id,
-        game: existing.game_id,
-        bet: Number(existing.bet),
-        status: existing.status,
-        won: existing.status === "won",
-        push: existing.status === "push",
-        multiplier: Number(existing.multiplier),
-        payout: Number(existing.payout),
-        outcome: existing.result,
-        ...(existing.result ?? {}),
-        proof: existing.round_proof ?? undefined,
-        balance: bal,
-        deduplicated: true,
-      };
-    }
+    if (existing) return dedupResponse(c, userId, existing);
 
     const s = await settings(c, game);
     await assertCanPlay(c, userId);
