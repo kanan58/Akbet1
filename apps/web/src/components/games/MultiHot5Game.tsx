@@ -1,180 +1,444 @@
 "use client";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameProps } from "./types";
-import { AmountPresets, StatusBadge, StatusNotice } from "../../ui";
+import { api } from "../../lib/firebase";
+import { StatusBadge, StatusNotice, fmt } from "../../ui";
+import "./multihot5.css";
 
 type SymbolId = "lemon" | "cherry" | "blueberry" | "grapes" | "orange" | "bar";
-
+const SYMBOLS: SymbolId[] = ["lemon", "cherry", "blueberry", "grapes", "orange", "bar"];
 const DEFAULT_GRID: SymbolId[][] = [
   ["cherry", "bar", "lemon"],
   ["orange", "grapes", "blueberry"],
   ["lemon", "cherry", "orange"],
 ];
 
-const STAKES = [10, 25, 50, 100];
+type Line = { lineIndex: number; cells: number[]; symbol: SymbolId; payoutMultiplier: number };
+type Result = {
+  roundId: string; bet: number; payout: number; multiplier: number; status: string;
+  lines: Line[]; multiHot: boolean; paytable?: Record<string, number>; proof?: any;
+  deduplicated: boolean; balance: number;
+};
+type ReelMode = "still" | "spin" | "drop";
 
 const TEXT = {
   en: {
-    spin: "SPIN",
-    spinning: "SPINNING...",
-    multiHot: "MULTI HOT",
-    lines: "5 LINES",
-    stake: "Stake",
+    spin: "SPIN", spinning: "SPINNING...", multiHot: "MULTI HOT", stake: "Stake", min: "Min", max: "Max",
+    quick: "Quick spin", soundOn: "Sound on", soundOff: "Muted", range: "Stake range", balance: "Balance",
     requestCoins: "Request Coins from Agent",
-    insufficient: "Insufficient balance for this stake. Request coins from an agent to spin.",
-    wonLines: "winning line(s)",
-    boostActive: "5x MULTI HOT ACTIVE",
-    paytable: "3-of-a-kind paylines (rows + diagonals). Lemon line = 1.00x Push.",
+    insufficient: "Your balance is lower than this stake. Lower the stake or request coins from an agent.",
+    outOfRange: "Stake must be between", failed: "The spin did not go through. If your balance changed, check History. Tap SPIN to try again.",
+    youWon: "YOU WON", noWin: "No win this spin", push: "PUSH – stake returned", bet: "Bet", net: "Net",
+    boost: "5x MULTI HOT", maxWin: "Maximum win per bet applied.", recovered: "Your earlier spin was recovered – you were not charged twice.",
+    paytable: "How it pays", rules: "3 matching symbols on a line win. 5 lines: top, middle and bottom rows plus 2 diagonals. 5x MULTI HOT can multiply line wins by 5. A lemon line returns your stake.",
+    details: "Round proof", seedHash: "Seed hash", seed: "Seed", hmac: "HMAC",
+    lines: ["Top row", "Middle row", "Bottom row", "Diagonal ↘", "Diagonal ↗"], reels: "Multi Hot 5 reels",
   },
   am: {
-    spin: "አሽከርክር",
-    spinning: "በማሽከርከር ላይ...",
-    multiHot: "መልቲ ሆት",
-    lines: "5 መስመሮች",
-    stake: "ውርርድ",
+    spin: "አሽከርክር", spinning: "በማሽከርከር ላይ...", multiHot: "መልቲ ሆት", stake: "ውርርድ", min: "ዝቅተኛ", max: "ከፍተኛ",
+    quick: "ፈጣን", soundOn: "ድምጽ በርቷል", soundOff: "ድምጽ ጠፍቷል", range: "የውርርድ ክልል", balance: "ቀሪ ሂሳብ",
     requestCoins: "ከወኪል ሳንቲም ጠይቅ",
-    insufficient: "ለዚህ ውርርድ በቂ ሳንቲም የለዎትም። ለመጫወት ከወኪል ሳንቲም ይጠይቁ።",
-    wonLines: "የአሸናፊ መስመር(ሮች)",
-    boostActive: "5x መልቲ ሆት ነቅቷል",
-    paytable: "3 ተመሳሳይ ምልክቶች በመስመር (ረድፍ + ሰያፍ)። ሎሚ = 1.00x እኩል።",
+    insufficient: "ቀሪ ሂሳብዎ ከዚህ ውርርድ ያነሰ ነው። ውርርዱን ይቀንሱ ወይም ከወኪል ሳንቲም ይጠይቁ።",
+    outOfRange: "ውርርድ በዚህ ክልል ውስጥ መሆን አለበት", failed: "ማሽከርከሩ አልተሳካም። ቀሪ ሂሳብዎ ከተቀየረ ታሪክን ይመልከቱ። እንደገና ለመሞከር አሽከርክር ይጫኑ።",
+    youWon: "አሸንፈዋል", noWin: "በዚህ ጊዜ አላሸነፉም", push: "እኩል – ውርርድዎ ተመልሷል", bet: "ውርርድ", net: "ትርፍ",
+    boost: "5x መልቲ ሆት", maxWin: "ከፍተኛው የአሸናፊነት ገደብ ተተግብሯል።", recovered: "ቀዳሚው ማሽከርከርዎ ተመልሷል – ሁለት ጊዜ አልተከፈለብዎትም።",
+    paytable: "እንዴት ይከፍላል", rules: "በመስመር ላይ 3 ተመሳሳይ ምልክቶች ያሸንፋሉ። 5 መስመሮች፡ ላይኛው፣ መካከለኛው እና ታችኛው ረድፍ ከ2 ሰያፎች ጋር። 5x መልቲ ሆት ድሉን 5 እጥፍ ሊያደርግ ይችላል። የሎሚ መስመር ውርርድዎን ይመልሳል።",
+    details: "የዙር ማረጋገጫ", seedHash: "Seed hash", seed: "Seed", hmac: "HMAC",
+    lines: ["ላይኛው ረድፍ", "መካከለኛ ረድፍ", "ታችኛው ረድፍ", "ሰያፍ ↘", "ሰያፍ ↗"], reels: "የመልቲ ሆት 5 ሪሎች",
   },
 };
 
-function SymbolIcon({ sym }: { sym: SymbolId }) {
-  switch (sym) {
-    case "lemon":
-      return (
-        <svg viewBox="0 0 48 48" width="42" height="42" aria-label="Lemon">
+// ---------- tiny synthesized sound (no audio files = zero extra bandwidth) ----------
+let actx: AudioContext | null = null;
+function audio(): AudioContext | null {
+  try {
+    if (!actx) {
+      const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+    }
+    if (actx && actx.state === "suspended") void actx.resume();
+    return actx;
+  } catch { return null; }
+}
+function beep(freq: number, dur: number, type: OscillatorType = "sine", vol = 0.05, delay = 0, slideTo?: number) {
+  const c = audio();
+  if (!c) return;
+  try {
+    const t = c.currentTime + delay;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(c.destination);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  } catch { /* sound is optional */ }
+}
+const SFX = {
+  start: () => beep(220, 0.2, "triangle", 0.05, 0, 460),
+  tick: () => beep(900, 0.03, "square", 0.012),
+  stop: () => beep(150, 0.1, "sine", 0.07),
+  win: (big: boolean) => [523, 659, 784, ...(big ? [1047, 1319] : [1047])].forEach((f, i) => beep(f, 0.16, "triangle", 0.06, i * 0.09)),
+  push: () => { beep(440, 0.12, "sine", 0.04); beep(440, 0.12, "sine", 0.04, 0.15); },
+  lose: () => { beep(260, 0.16, "sine", 0.035); beep(200, 0.22, "sine", 0.035, 0.14); },
+  error: () => beep(120, 0.3, "sawtooth", 0.04),
+};
+
+// ---------- small helpers ----------
+const PREF_SOUND = "akbet.mh5.sound";
+const PREF_QUICK = "akbet.mh5.quick";
+const readPref = (k: string, def: boolean) => { try { const v = localStorage.getItem(k); return v === null ? def : v === "1"; } catch { return def; } };
+const writePref = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* ignore */ } };
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const sym = (x: any): SymbolId => (SYMBOLS.includes(x) ? x : "lemon");
+const toCols = (grid: any[][]): SymbolId[][] =>
+  [0, 1, 2].map((c) => [0, 1, 2].map((r) => sym(grid?.[r]?.[c])));
+const buildStrip = (): SymbolId[] => {
+  const a = [...SYMBOLS];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return [...a, ...a]; // 12 cells; the CSS loop scrolls exactly half = seamless
+};
+
+function Sprite() {
+  return (
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: "absolute" }}>
+      <defs>
+        <symbol id="mh5x-lemon" viewBox="0 0 48 48">
           <ellipse cx="24" cy="26" rx="15" ry="12" fill="#facc15" stroke="#ca8a04" strokeWidth="2" />
           <ellipse cx="19" cy="22" rx="4" ry="2.2" fill="#fef08a" opacity="0.85" />
           <path d="M26 14c3-5 9-5 11-2-3 4-7 4-11 2z" fill="#22c55e" />
-        </svg>
-      );
-    case "cherry":
-      return (
-        <svg viewBox="0 0 48 48" width="42" height="42" aria-label="Cherry">
+        </symbol>
+        <symbol id="mh5x-cherry" viewBox="0 0 48 48">
           <path d="M18 28c1-9 6-15 11-18M31 30c-1-8-1-14-2-20" fill="none" stroke="#22c55e" strokeWidth="2.5" strokeLinecap="round" />
           <circle cx="17" cy="31" r="8" fill="#ef4444" stroke="#991b1b" strokeWidth="1.8" />
           <circle cx="31" cy="32" r="8" fill="#dc2626" stroke="#991b1b" strokeWidth="1.8" />
           <circle cx="14.5" cy="28.5" r="2" fill="#fca5a5" />
           <circle cx="28.5" cy="29.5" r="2" fill="#fca5a5" />
-        </svg>
-      );
-    case "blueberry":
-      return (
-        <svg viewBox="0 0 48 48" width="42" height="42" aria-label="Blueberry">
+        </symbol>
+        <symbol id="mh5x-blueberry" viewBox="0 0 48 48">
           <circle cx="20" cy="28" r="9.5" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.8" />
           <circle cx="30" cy="24" r="8.5" fill="#2563eb" stroke="#1e40af" strokeWidth="1.8" />
           <circle cx="17" cy="24.5" r="2.2" fill="#93c5fd" />
           <path d="M27 15l2 3 3-1-2 3" fill="none" stroke="#1e3a8a" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      );
-    case "orange":
-      return (
-        <svg viewBox="0 0 48 48" width="42" height="42" aria-label="Orange">
+        </symbol>
+        <symbol id="mh5x-orange" viewBox="0 0 48 48">
           <circle cx="24" cy="26" r="13.5" fill="#f97316" stroke="#c2410c" strokeWidth="2" />
           <circle cx="19.5" cy="21" r="3.2" fill="#fdba74" opacity="0.85" />
           <path d="M24 12c2-4 7-4 9-1-2 3-6 3-9 1z" fill="#22c55e" />
-        </svg>
-      );
-    case "grapes":
-      return (
-        <svg viewBox="0 0 48 48" width="42" height="42" aria-label="Grapes">
+        </symbol>
+        <symbol id="mh5x-grapes" viewBox="0 0 48 48">
           <path d="M24 9v6" stroke="#22c55e" strokeWidth="2.5" strokeLinecap="round" />
-          <circle cx="19" cy="20" r="5" fill="#9333ea" />
-          <circle cx="29" cy="20" r="5" fill="#a855f7" />
-          <circle cx="15" cy="27" r="5" fill="#7e22ce" />
-          <circle cx="24" cy="27" r="5" fill="#a855f7" />
-          <circle cx="33" cy="27" r="5" fill="#9333ea" />
-          <circle cx="20" cy="34" r="5" fill="#9333ea" />
+          <circle cx="19" cy="20" r="5" fill="#9333ea" /><circle cx="29" cy="20" r="5" fill="#a855f7" />
+          <circle cx="15" cy="27" r="5" fill="#7e22ce" /><circle cx="24" cy="27" r="5" fill="#a855f7" />
+          <circle cx="33" cy="27" r="5" fill="#9333ea" /><circle cx="20" cy="34" r="5" fill="#9333ea" />
           <circle cx="28" cy="34" r="5" fill="#7e22ce" />
-        </svg>
-      );
-    case "bar":
-    default:
-      return (
-        <svg viewBox="0 0 48 48" width="44" height="44" aria-label="BAR">
+        </symbol>
+        <symbol id="mh5x-bar" viewBox="0 0 48 48">
           <rect x="4" y="13" width="40" height="22" rx="6" fill="#1e293b" stroke="#f5b301" strokeWidth="2.2" />
           <text x="24" y="29" textAnchor="middle" fill="#f5b301" fontSize="13" fontWeight="900" letterSpacing="1">BAR</text>
-        </svg>
-      );
-  }
+        </symbol>
+      </defs>
+    </svg>
+  );
 }
+const Icon = ({ s }: { s: SymbolId }) => (
+  <svg viewBox="0 0 48 48" className="mh5x-sym" role="img" aria-label={s}><use href={`#mh5x-${s}`} /></svg>
+);
 
 export interface MultiHotProps extends GameProps {
   balance: string | null;
   onSelectStake: (v: number) => void;
   onRequestCoins: () => void;
+  setBalance: (b: number) => void;   // show a balance in the page header
+  reloadBalance: () => void;         // re-read the real balance from the server
+  onSettled: () => void;             // refresh history after the reels stop
 }
 
-export default function MultiHot5Game({
-  amount, busy, disabled, lang, lastOut, runBet, balance, onSelectStake, onRequestCoins,
-}: MultiHotProps) {
+export default function MultiHot5Game(props: MultiHotProps) {
+  const { amount, busy, disabled, lang, runBet, balance, onSelectStake, onRequestCoins, setBalance, reloadBalance, onSettled } = props;
   const s = TEXT[lang];
-  const isThis = lastOut?.game === "multi-hot-5";
-  const grid: SymbolId[][] = isThis && Array.isArray(lastOut.grid) ? lastOut.grid : DEFAULT_GRID;
-  const flat = grid.flat();
-  const winLines: Array<{ lineIndex: number; cells: number[]; symbol: SymbolId; payoutMultiplier: number }> =
-    isThis && Array.isArray(lastOut.lines) ? lastOut.lines : [];
-  const winCellSet = new Set<number>(winLines.flatMap((ln) => ln.cells));
-  const hotActive = isThis && Boolean(lastOut.multiHot);
-  const insufficient = balance !== null && Number(balance) < amount;
+
+  const [limits, setLimits] = useState({ min: 10, max: 200 });
+  const [phase, setPhase] = useState<"idle" | "spinning" | "stopping">("idle");
+  const [cols, setCols] = useState<SymbolId[][]>(() => toCols(DEFAULT_GRID));
+  const [reels, setReels] = useState<ReelMode[]>(["still", "still", "still"]);
+  const [spinKey, setSpinKey] = useState(0);
+  const [result, setResult] = useState<Result | null>(null);
+  const [revealed, setRevealed] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [sound, setSound] = useState(() => readPref(PREF_SOUND, false)); // off by default: considerate in public places
+  const [quick, setQuick] = useState(() => readPref(PREF_QUICK, false));
+
+  const lock = useRef(false);        // synchronous guard against rapid taps
+  const pending = useRef(false);
+  const alive = useRef(true);
+  const timers = useRef<number[]>([]);
+  const ticker = useRef<number | undefined>(undefined);
+  const reduced = useRef(typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const latest = useRef({ sound, quick, setBalance, reloadBalance, onSettled, runBet });
+  latest.current = { sound, quick, setBalance, reloadBalance, onSettled, runBet };
+
+  const strips = useMemo(() => [buildStrip(), buildStrip(), buildStrip()], [spinKey]);
+
+  const sleep = (ms: number) => new Promise<void>((r) => { timers.current.push(window.setTimeout(r, ms)); });
+  const stopTicks = () => { if (ticker.current !== undefined) { clearInterval(ticker.current); ticker.current = undefined; } };
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      timers.current.forEach((t) => clearTimeout(t));
+      stopTicks();
+      if (pending.current) { latest.current.reloadBalance(); latest.current.onSettled(); }
+    };
+  }, []);
+
+  // Real stake limits from the server (admin can change them).
+  useEffect(() => {
+    let ok = true;
+    api("/games").then((list: any[]) => {
+      const g = Array.isArray(list) ? list.find((x) => x.id === "multi-hot-5") : null;
+      if (ok && g && Number(g.minBet) > 0 && Number(g.maxBet) >= Number(g.minBet)) setLimits({ min: Number(g.minBet), max: Number(g.maxBet) });
+    }).catch(() => {});
+    return () => { ok = false; };
+  }, []);
+
+  const lo = limits.min;
+  const hi = limits.max;
+  const bal = balance === null ? null : Number(balance);
+  const clamp = (v: number) => Math.min(hi, Math.max(lo, round2(v)));
+  const maxStake = bal !== null ? Math.min(hi, Math.max(lo, Math.floor(bal))) : hi;
+
+  useEffect(() => { // keep the stake inside the allowed range once the limits are known
+    if (!Number.isFinite(amount) || amount < lo || amount > hi) onSelectStake(clamp(Number.isFinite(amount) ? amount : lo));
+  }, [lo, hi]);
+
+  const insufficient = bal !== null && bal < amount;
+  const outOfRange = !(amount >= lo && amount <= hi);
+  const locked = phase !== "idle" || disabled || busy;
+
+  const setStake = (v: number) => { if (!locked) { setMsg(null); onSelectStake(clamp(v)); } };
+  const commitDraft = () => {
+    if (draft === null) return;
+    const n = Number(draft.replace(",", "."));
+    if (Number.isFinite(n) && n > 0) setStake(n);
+    setDraft(null);
+  };
+  const toggleSound = () => { const v = !sound; setSound(v); writePref(PREF_SOUND, v); if (v) beep(660, 0.08, "triangle", 0.05); };
+  const toggleQuick = () => { if (phase !== "idle") return; const v = !quick; setQuick(v); writePref(PREF_QUICK, v); };
+
+  async function spin() {
+    if (lock.current) return;                      // rapid taps: ignored
+    if (outOfRange) { setMsg(`${s.outOfRange} ${fmt(lo)}–${fmt(hi)}`); return; }
+    if (insufficient) { setMsg(s.insufficient); return; }
+    lock.current = true;
+    pending.current = true;
+    const a = amount;
+    const before = bal;
+    setMsg(null); setResult(null); setRevealed(false); setPhase("spinning");
+    setSpinKey((k) => k + 1);
+    setReels(["spin", "spin", "spin"]);
+    if (latest.current.sound) { SFX.start(); stopTicks(); ticker.current = window.setInterval(SFX.tick, 110); }
+    if (before !== null) latest.current.setBalance(round2(before - a)); // bet leaves the balance immediately
+
+    const t0 = performance.now();
+    let res: any;
+    try { res = await latest.current.runBet("/games/multi-hot-5", { amount: a }); } catch { res = undefined; }
+    if (!alive.current) return;
+
+    const good = res && Array.isArray(res.grid) && Array.isArray(res.grid[0]);
+    const minSpin = reduced.current ? 200 : latest.current.quick ? 380 : 900;
+    const spent = performance.now() - t0;
+    if (spent < minSpin) await sleep(minSpin - spent);   // always show a real spin, even on a fast network
+    if (!alive.current) return;
+
+    if (!good) {                                   // network error / server refused: nothing is left half-done
+      stopTicks();
+      setReels(["still", "still", "still"]);
+      setPhase("idle");
+      setMsg(s.failed);
+      if (latest.current.sound) SFX.error();
+      latest.current.reloadBalance();              // show the real balance again
+      pending.current = false;
+      lock.current = false;
+      return;
+    }
+
+    setPhase("stopping");
+    const next = toCols(res.grid);
+    const gap = reduced.current ? 0 : latest.current.quick ? 70 : 320;
+    for (let i = 0; i < 3; i++) {                  // reels stop left to right
+      if (i > 0 && gap) await sleep(gap);
+      if (!alive.current) return;
+      setCols((p) => p.map((c, k) => (k === i ? next[i] : c)));
+      setReels((p) => p.map((m, k) => (k === i ? "drop" : m)));
+      if (latest.current.sound) SFX.stop();
+    }
+    if (!reduced.current) await sleep(latest.current.quick ? 120 : 260);
+    if (!alive.current) return;
+    stopTicks();
+
+    const r: Result = {
+      roundId: String(res.roundId ?? ""),
+      bet: Number(res.bet ?? a),
+      payout: Number(res.payout ?? 0),
+      multiplier: Number(res.multiplier ?? 0),
+      status: String(res.status ?? "lost"),
+      lines: (Array.isArray(res.lines) ? res.lines : []).map((l: any) => ({
+        lineIndex: Number(l.lineIndex), cells: (l.cells ?? []).map(Number), symbol: sym(l.symbol), payoutMultiplier: Number(l.payoutMultiplier ?? 0),
+      })),
+      multiHot: Boolean(res.multiHot),
+      paytable: res.paytable,
+      proof: res.proof,
+      deduplicated: Boolean(res.deduplicated),
+      balance: Number(res.balance),
+    };
+    setResult(r);
+    setRevealed(true);
+    setPhase("idle");
+    if (Number.isFinite(r.balance)) latest.current.setBalance(r.balance); // the server's number is the truth
+    latest.current.onSettled();
+    if (latest.current.sound) { if (r.status === "won") SFX.win(r.multiplier >= 10); else if (r.status === "push") SFX.push(); else SFX.lose(); }
+    pending.current = false;
+    lock.current = false;
+  }
+
+  const showWin = revealed && !!result && result.lines.length > 0;
+  const winCells = new Set<number>(showWin ? result!.lines.flatMap((l) => l.cells) : []);
+  const kind = !result ? "" : result.status === "won" ? "win" : result.status === "push" ? "push" : "lose";
+  const net = result ? round2(result.payout - result.bet) : 0;
+  const capped = !!result && result.payout < round2(result.bet * result.multiplier) - 0.001;
 
   return (
-    <div>
-      <div className="mh5-board">
-        <div className="mh5-grid" role="grid" aria-label="Multi Hot 5 reels">
-          {flat.map((sym, idx) => (
-            <div
-              key={idx}
-              role="gridcell"
-              className={"mh5-cell" + (winCellSet.has(idx) ? " win" : "") + (busy ? " spinning" : "")}
-            >
-              <SymbolIcon sym={sym} />
+    <div className={quick ? "mh5x-quick" : undefined}>
+      <Sprite />
+      <div className="mh5x-board">
+        <div className={"mh5x-reels" + (showWin ? " has-win" : "")} role="group" aria-label={s.reels} aria-busy={phase !== "idle"}>
+          {[0, 1, 2].map((c) => (
+            <div className="mh5x-reel" key={c}>
+              {reels[c] === "spin" ? (
+                <div className="mh5x-strip spin">
+                  {strips[c].map((sy, i) => <div className="mh5x-cell" key={i}><Icon s={sy} /></div>)}
+                </div>
+              ) : (
+                <div className={"mh5x-strip" + (reels[c] === "drop" ? " drop" : "")}>
+                  {[0, 1, 2].map((r) => (
+                    <div className={"mh5x-cell" + (winCells.has(r * 3 + c) ? " win" : "")} key={r}><Icon s={cols[c][r]} /></div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
+          {showWin && (
+            <svg className="mh5x-lines" viewBox="0 0 3 3" preserveAspectRatio="none" aria-hidden="true">
+              {result!.lines.map((l) => (
+                <polyline key={l.lineIndex} points={l.cells.map((n) => `${(n % 3) + 0.5},${Math.floor(n / 3) + 0.5}`).join(" ")} />
+              ))}
+            </svg>
+          )}
         </div>
-
-        <div className={"mh5-hot" + (hotActive ? " on" : "")} aria-label="5x Multi Hot multiplier">
-          <div className="mh5-hot-num">5x</div>
-          <div className="mh5-hot-txt">{s.multiHot}</div>
-          <span className="muted" style={{ fontSize: 10, marginTop: 8 }}>{s.lines}</span>
-          {hotActive && <div style={{ marginTop: 6 }}><StatusBadge label="5x!" tone="gold" /></div>}
+        <div className={"mh5x-hot" + (showWin && result!.multiHot ? " on" : "")} aria-label="5x Multi Hot">
+          <div className="mh5x-hot-num">5x</div>
+          <div className="mh5x-hot-txt">{s.multiHot}</div>
         </div>
       </div>
 
-      {isThis && (winLines.length > 0 || hotActive) && (
-        <div className="inline-panel" style={{ marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span className="muted">
-            <b style={{ color: "var(--accent-gold)" }}>{winLines.length}</b> {s.wonLines}
-          </span>
-          {hotActive && <StatusBadge label={s.boostActive} tone="emerald" />}
+      {result && revealed && (
+        <div className={"mh5x-result " + kind} role="status" aria-live="polite">
+          <div className="mh5x-result-top">
+            <span className="mh5x-result-big tabular">
+              {kind === "win" ? `${s.youWon} ${fmt(result.payout)}` : kind === "push" ? s.push : s.noWin}
+            </span>
+            <span className="muted tabular">
+              {s.bet} {fmt(result.bet)}
+              {kind === "win" ? ` · ${s.net} +${fmt(net)}` : kind === "lose" ? ` · ${s.net} −${fmt(result.bet)}` : ""}
+            </span>
+          </div>
+          {result.lines.length > 0 && (
+            <div className="mh5x-result-lines">
+              {result.lines.map((l) => (
+                <div className="mh5x-result-line" key={l.lineIndex}>
+                  <Icon s={l.symbol} />
+                  <span>{s.lines[l.lineIndex] ?? `#${l.lineIndex + 1}`}</span>
+                  <b className="tabular">×{l.payoutMultiplier}</b>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="row-wrap" style={{ marginTop: 8 }}>
+            {result.multiHot && <StatusBadge label={s.boost} tone="gold" />}
+          </div>
+          {capped && <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{s.maxWin}</p>}
+          {result.deduplicated && <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>{s.recovered}</p>}
+          <details style={{ marginTop: 6 }}>
+            <summary className="muted" style={{ fontSize: 12 }}>{s.details}</summary>
+            <div style={{ fontSize: 11, marginTop: 4, wordBreak: "break-all" }}>
+              <div><b>ID:</b> {result.roundId}</div>
+              {result.proof?.seedHash && <div><b>{s.seedHash}:</b> {result.proof.seedHash}</div>}
+              {result.proof?.seed && <div><b>{s.seed}:</b> {result.proof.seed}</div>}
+              {result.proof?.hmac && <div><b>{s.hmac}:</b> {result.proof.hmac}</div>}
+            </div>
+          </details>
         </div>
       )}
 
-      <AmountPresets presets={STAKES} value={amount} onSelect={onSelectStake} disabled={busy} />
+      {msg && <StatusNotice tone="coral" message={msg} />}
 
-      {insufficient && (
+      <div className="mh5x-tools">
+        <button type="button" className="btn small ghost" aria-pressed={quick} disabled={phase !== "idle"} onClick={toggleQuick}>⚡ {s.quick}</button>
+        <button type="button" className="btn small ghost" aria-pressed={sound} onClick={toggleSound}>{sound ? "🔊" : "🔇"} {sound ? s.soundOn : s.soundOff}</button>
+      </div>
+
+      <div className="mh5x-stake">
+        <button type="button" className="btn small ghost" disabled={locked} onClick={() => setStake(lo)}>{s.min}</button>
+        <button type="button" className="btn small ghost" disabled={locked} onClick={() => setStake(Math.round(amount / 2))} aria-label="Half stake">÷2</button>
+        <input
+          className="input tabular mh5x-stake-input"
+          inputMode="decimal"
+          aria-label={s.stake}
+          disabled={locked}
+          value={draft ?? String(amount)}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9.,]/g, ""))}
+          onBlur={commitDraft}
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+        />
+        <button type="button" className="btn small ghost" disabled={locked} onClick={() => setStake(amount * 2)} aria-label="Double stake">×2</button>
+        <button type="button" className="btn small ghost" disabled={locked} onClick={() => setStake(maxStake)}>{s.max}</button>
+      </div>
+      <p className="muted tabular" style={{ margin: "0 0 8px", fontSize: 12, textAlign: "center" }}>
+        {s.range}: {fmt(lo)}–{fmt(hi)}{bal !== null ? ` · ${s.balance}: ${fmt(bal)}` : ""}
+      </p>
+
+      {insufficient && phase === "idle" && (
         <StatusNotice
           tone="gold"
           message={s.insufficient}
-          action={
-            <button type="button" className="btn small cyan block" onClick={onRequestCoins}>
-              {s.requestCoins}
-            </button>
-          }
+          action={<button type="button" className="btn small cyan block" onClick={onRequestCoins}>{s.requestCoins}</button>}
         />
       )}
 
-      <button
-        type="button"
-        className="btn block"
-        disabled={disabled || busy || !(amount > 0) || insufficient}
-        onClick={() => runBet("/games/multi-hot-5", { amount })}
-      >
-        {busy ? s.spinning : s.spin}
+      <button type="button" className="btn block mh5x-spin" disabled={locked || insufficient || outOfRange || !(amount > 0)} onClick={spin}>
+        {phase === "idle" ? s.spin : s.spinning}
       </button>
 
-      <p className="muted" style={{ margin: "10px 0 0", fontSize: 12, textAlign: "center" }}>{s.paytable}</p>
+      <details style={{ marginTop: 10 }}>
+        <summary className="muted" style={{ fontSize: 12 }}>{s.paytable}</summary>
+        <p className="muted" style={{ fontSize: 12, margin: "6px 0" }}>{s.rules}</p>
+        {result?.paytable && (
+          <div className="mh5x-result-lines">
+            {SYMBOLS.slice().sort((x, y) => (result.paytable![y] ?? 0) - (result.paytable![x] ?? 0)).map((sy) => (
+              <div className="mh5x-result-line" key={sy}><Icon s={sy} /><span style={{ textTransform: "capitalize" }}>{sy}</span><b className="tabular">×{result.paytable![sy]}</b></div>
+            ))}
+          </div>
+        )}
+      </details>
     </div>
   );
 }
