@@ -124,7 +124,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     }).catch(showErr);
   }, [me, dedicated]);
 
-  const run = async (fn: () => Promise<any>) => {
+  const run = async (fn: () => Promise<any>, opts?: { deferBalance?: boolean }) => {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -132,7 +132,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setErr(null);
       const r = await fn();
       setOut(r);
-      if (r?.balance !== undefined) setBal(String(r.balance));
+      // The slot shows the new balance itself once its reels have stopped (so the result is not spoiled early).
+      if (r?.balance !== undefined && !opts?.deferBalance) setBal(String(r.balance));
       return r;
     } catch (e: any) {
       showErr(e);
@@ -160,10 +161,11 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const runInstantBet = async (path: string, body: object) => {
     if (!validBet()) return;
     const key = idemKeyRef.current;
-    const res = await run(() => post(path, { ...body, idempotencyKey: key }));
+    const isSlot = path === "/games/multi-hot-5";
+    const res = await run(() => post(path, { ...body, idempotencyKey: key }), { deferBalance: isSlot });
     if (res) {
-      idemKeyRef.current = newKey();
-      loadHistory();
+      idemKeyRef.current = newKey();      // a lost answer keeps the SAME key, so a retry can never charge twice
+      if (!isSlot) loadHistory();
     }
     return res;
   };
@@ -357,6 +359,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             balance={bal}
             onSelectStake={setStake}
             onRequestCoins={() => setCoinsModalOpen(true)}
+            setBalance={(b) => setBal(String(b))}
+            reloadBalance={loadBalance}
+            onSettled={loadHistory}
           />
         )}
         {game === "dice" && <DiceGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
@@ -408,7 +413,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && (
+      {out && game !== "multi-hot-5" && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
