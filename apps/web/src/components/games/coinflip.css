@@ -1,0 +1,22 @@
+/* Real Ethiopian 50-cent coin faces. Scoped under .coin-wrap so it overrides the old gradient-coin
+   rules in app/globals.css (.coin) without editing that file. The flip transform lives in .coin.flipping. */
+.coin-wrap .coin {
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
+.coin-wrap .coin picture { display: block; width: 100%; height: 100%; }
+.coin-wrap .coin-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+}
