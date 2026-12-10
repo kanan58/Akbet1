@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { HttpError, pool, withTx } from "../db.js";
 import * as G from "./play.js";
+import { floor2 } from "./engine.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -32,6 +33,33 @@ gamesRouter.get("/history", async (req, res) => {
 gamesRouter.get("/", async (_req, res) => {
   const q = await cached("games", 30_000, () => pool.query("select game_id, min_bet, max_bet, show_rtp, rtp from game_settings order by game_id"));
   res.json(q.rows.map((g) => ({ id: g.game_id, minBet: g.min_bet, maxBet: g.max_bet, ...(g.show_rtp ? { rtp: g.rtp } : {}) })));
+});
+
+// Read-only quote for the dice screen: the multiplier (and capped max payout) a win would pay right now.
+// The page asks here instead of knowing the RTP itself, so what the player sees is what POST /dice will pay.
+// Same formula as engine.dice(): floor2(rtp / 100 / p). It never touches wallets, rounds or the ledger.
+// If the multiplier maths in engine.dice() ever changes, change it here too.
+gamesRouter.get("/dice/quote", async (req, res) => {
+  const q = z.object({
+    target: z.coerce.number().int().min(2).max(98),
+    over: z.enum(["true", "false"]),
+  }).parse(req.query);
+  const over = q.over === "true";
+  const [games, limits] = await Promise.all([
+    cached("games", 30_000, () => pool.query("select game_id, min_bet, max_bet, show_rtp, rtp from game_settings order by game_id")),
+    cached("risk_limits_payout", 30_000, () => pool.query("select key, value from risk_limits where key in ('max_bet','max_payout_per_bet')")),
+  ]);
+  const row = games.rows.find((g: any) => g.game_id === "dice");
+  if (!row) throw new HttpError(404, "Game not found");
+  const target = q.target * 100; // same scaling as POST /dice
+  const p = over ? (10000 - target) / 10000 : target / 10000;
+  const maxPayout = Number(limits.rows.find((x: any) => x.key === "max_payout_per_bet")?.value);
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({
+    multiplier: floor2(Number(row.rtp) / 100 / p),
+    chance: p * 100,
+    ...(Number.isFinite(maxPayout) && maxPayout > 0 ? { maxPayout } : {}),
+  });
 });
 
 gamesRouter.post("/dice", async (req, res) => {
