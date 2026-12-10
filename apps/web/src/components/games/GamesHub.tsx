@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { api, API_CONFIGURED } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
+import { diceSummary } from "./diceInfo";
 import {
   AmountPresets,
   Badge,
@@ -282,7 +283,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
 
   const detail = (o: any): string => {
     if (!o) return "";
-    if (o.game === "dice") return `${l.rolled} ${o.roll} (${o.over ? "≥" : "<"} ${o.target})`;
+    if (o.game === "dice") return diceSummary(o, lang);
     if (o.game === "coinflip") return `${l.result}: ${o.result}`;
     if (o.game === "wheel") return `${l.landed} ${o.multiplier}x`;
     if (o.game === "plinko") return `${l.slot} ${Number(o.slot) + 1}: ${o.multiplier}x`;
@@ -333,7 +334,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       <div className="card">
         {game !== "multi-hot-5" && (
           <>
-            <p className="muted" style={{ marginTop: 0 }}>{t("bet")}</p>
+            <p className="muted" style={{ marginTop: 0 }}>{game === "dice" ? "1 · " : ""}{t("bet")}</p>
             <AmountPresets presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
             <input
               className="input tabular"
@@ -425,6 +426,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
               <summary className="muted">{l.details}</summary>
               <div style={{ fontSize: 12, marginTop: 6, wordBreak: "break-all" }}>
                 <div><b>ID:</b> {out.roundId}</div>
+                {out.game === "dice" && diceSummary(out, lang) && <div>{diceSummary(out, lang)}</div>}
                 {out.proof?.rtpUsed !== undefined && <div><b>{l.rtp}:</b> {out.proof.rtpUsed}%</div>}
                 {(out.proof?.seedHash || out.seedHash) && <div><b>{l.seedHash}:</b> {out.proof?.seedHash ?? out.seedHash}</div>}
                 {out.proof?.seed && <div><b>{l.seed}:</b> {out.proof.seed}</div>}
@@ -446,6 +448,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             <div>
               <span className="row-wrap">{t(r.game)} <Badge s={r.status} /></span>
               <div className="muted tabular" style={{ fontSize: 11 }}>{r.multiplier}x · {new Date(r.createdAt).toLocaleTimeString()}</div>
+              {r.game === "dice" && diceSummary(r.outcome, lang) && <div className="muted" style={{ fontSize: 11 }}>{diceSummary(r.outcome, lang)}</div>}
             </div>
             <div style={{ textAlign: "right" }}>
               <div className="tabular">{fmt(r.bet)} → <b className={r.status === "won" ? "ok" : r.status === "push" ? "" : "muted"}>{fmt(r.payout)}</b></div>
@@ -453,6 +456,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
                 <details style={{ fontSize: 11 }}>
                   <summary className="muted">{t("verifyRound")}</summary>
                   <div style={{ maxWidth: 260, wordBreak: "break-all", textAlign: "left" }}>
+                    {r.game === "dice" && diceSummary(r.outcome, lang) && <div>{diceSummary(r.outcome, lang)}</div>}
                     <div><b>{l.seedHash}:</b> {r.proof.seedHash}</div>
                     <div><b>{l.seed}:</b> {r.proof.seed}</div>
                     <div><b>{l.hmac}:</b> {r.proof.hmac}</div>
