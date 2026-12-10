@@ -60,14 +60,60 @@ const scaleTable = (base: Item[], rtp: number): Item[] => {
   return base.map((i) => ({ m: floor2(i.m * k), p: i.p }));
 };
 
-// ---------- Dice: roll 0.00-99.99, player picks a win chance ----------
-export function dice(rtp: number, target: number, over: boolean) {
+// ---------- Dice: TWO DICE ----------
+// Two independent server rolls (1-6 each). For each die the player picks Odd, Even or one exact face; both picks must hit.
+// Odd/Even covers 3 of 6 faces, an exact face covers 1 of 6, so P(win) = ways / 36:
+//   Odd/Even + Odd/Even = 9/36 (1 in 4)   Odd/Even + exact = 3/36 (1 in 12)   exact + exact = 1/36
+// Payout multiplier = RTP / P(win), floored to cents. Integer maths on "ways" keeps it exact.
+export type DieFace = 1 | 2 | 3 | 4 | 5 | 6;
+export type DicePick = "odd" | "even" | DieFace;
+export interface TwoDiceSelection { pick1: DicePick; pick2: DicePick }
+export const isDicePick = (p: unknown): p is DicePick =>
+  p === "odd" || p === "even" || (typeof p === "number" && Number.isInteger(p) && p >= 1 && p <= 6);
+export const dicePickFaces = (p: DicePick): number => (p === "odd" || p === "even" ? 3 : 1);
+export const dicePickHits = (p: DicePick, face: number): boolean =>
+  p === "odd" ? face % 2 === 1 : p === "even" ? face % 2 === 0 : p === face;
+export const twoDiceWays = (sel: TwoDiceSelection): number => dicePickFaces(sel.pick1) * dicePickFaces(sel.pick2);
+export const twoDiceMultiplier = (rtp: number, ways: number): number => floor2((rtp * 36) / ways / 100);
+
+export function twoDice(rtp: number, sel: TwoDiceSelection) {
+  if (!isDicePick(sel?.pick1) || !isDicePick(sel?.pick2)) throw new Error("bad dice pick");
+  const die1 = randomInt(1, 7);
+  const die2 = randomInt(1, 7);
+  const ways = twoDiceWays(sel);
+  const win = dicePickHits(sel.pick1, die1) && dicePickHits(sel.pick2, die2);
+  return {
+    multiplier: win ? twoDiceMultiplier(rtp, ways) : 0,
+    detail: {
+      mode: "two-dice",
+      die1,
+      die2,
+      total: die1 + die2,
+      pick1: sel.pick1,
+      pick2: sel.pick2,
+      win,
+      ways,
+      chance: Math.round((ways / 36) * 10000) / 100,
+    },
+  };
+}
+
+// Old 0.00-99.99 roll with a chosen win chance. Kept only so a web build deployed before the two-dice release keeps
+// working, and so old rounds stay understandable. The multiplier maths lives in one place for play and for the quote.
+const diceWinP = (target: number, over: boolean): number => (over ? (10000 - target) / 10000 : target / 10000);
+export const diceMultiplier = (rtp: number, target: number, over: boolean): number =>
+  floor2(rtp / 100 / diceWinP(target, over));
+
+// Entry point used by playInstant (play.ts stays unchanged): a selection object in `target` plays the two-dice game,
+// a number plays the old roll.
+export function dice(rtp: number, target: number | TwoDiceSelection, over = false) {
+  if (typeof target === "object" && target !== null) return twoDice(rtp, target);
   if (!Number.isInteger(target) || target < 200 || target > 9800) throw new Error("bad target");
   const roll = randomInt(0, 10000);
   const win = over ? roll >= target : roll < target;
-  const p = over ? (10000 - target) / 10000 : target / 10000;
+  const p = diceWinP(target, over);
   return {
-    multiplier: win ? floor2(rtp / 100 / p) : 0,
+    multiplier: win ? diceMultiplier(rtp, target, over) : 0,
     detail: { roll: roll / 100, target: target / 100, over, win, chance: p * 100 },
   };
 }
