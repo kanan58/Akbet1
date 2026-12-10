@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { HttpError, pool, withTx } from "../db.js";
 import * as G from "./play.js";
-import { floor2 } from "./engine.js";
+import * as E from "./engine.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -35,34 +35,55 @@ gamesRouter.get("/", async (_req, res) => {
   res.json(q.rows.map((g) => ({ id: g.game_id, minBet: g.min_bet, maxBet: g.max_bet, ...(g.show_rtp ? { rtp: g.rtp } : {}) })));
 });
 
-// Read-only quote for the dice screen: the multiplier (and capped max payout) a win would pay right now.
-// The page asks here instead of knowing the RTP itself, so what the player sees is what POST /dice will pay.
-// Same formula as engine.dice(): floor2(rtp / 100 / p). It never touches wallets, rounds or the ledger.
-// If the multiplier maths in engine.dice() ever changes, change it here too.
-gamesRouter.get("/dice/quote", async (req, res) => {
-  const q = z.object({
-    target: z.coerce.number().int().min(2).max(98),
-    over: z.enum(["true", "false"]),
-  }).parse(req.query);
-  const over = q.over === "true";
+// Read-only odds for the two-dice screen. A pick covers 3 faces (Odd/Even) or 1 face (exact), so every selection has
+// ways = 1, 3 or 9 out of 36 and only three multipliers exist. The page loads this small table once and looks the
+// multiplier up, so what it shows is what POST /dice pays. Same engine maths as play (E.twoDiceMultiplier), no wallet access.
+async function diceOddsInfo() {
   const [games, limits] = await Promise.all([
     cached("games", 30_000, () => pool.query("select game_id, min_bet, max_bet, show_rtp, rtp from game_settings order by game_id")),
     cached("risk_limits_payout", 30_000, () => pool.query("select key, value from risk_limits where key in ('max_bet','max_payout_per_bet')")),
   ]);
   const row = games.rows.find((g: any) => g.game_id === "dice");
   if (!row) throw new HttpError(404, "Game not found");
-  const target = q.target * 100; // same scaling as POST /dice
-  const p = over ? (10000 - target) / 10000 : target / 10000;
   const maxPayout = Number(limits.rows.find((x: any) => x.key === "max_payout_per_bet")?.value);
+  return { rtp: Number(row.rtp), maxPayout: Number.isFinite(maxPayout) && maxPayout > 0 ? maxPayout : undefined };
+}
+gamesRouter.get("/dice/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await diceOddsInfo();
   res.set("Cache-Control", "private, max-age=30");
   res.json({
-    multiplier: floor2(Number(row.rtp) / 100 / p),
-    chance: p * 100,
-    ...(Number.isFinite(maxPayout) && maxPayout > 0 ? { maxPayout } : {}),
+    multipliers: { "1": E.twoDiceMultiplier(rtp, 1), "3": E.twoDiceMultiplier(rtp, 3), "9": E.twoDiceMultiplier(rtp, 9) },
+    ...(maxPayout !== undefined ? { maxPayout } : {}),
   });
 });
 
+// Old slider quote. Only for a web build deployed before the two-dice release; remove it once that build is gone.
+gamesRouter.get("/dice/quote", async (req, res) => {
+  const q = z.object({
+    target: z.coerce.number().int().min(2).max(98),
+    over: z.enum(["true", "false"]),
+  }).parse(req.query);
+  const over = q.over === "true";
+  const { rtp, maxPayout } = await diceOddsInfo();
+  const target = q.target * 100; // same scaling as the old POST /dice
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({
+    multiplier: E.diceMultiplier(rtp, target, over),
+    chance: (over ? (10000 - target) / 10000 : target / 10000) * 100,
+    ...(maxPayout !== undefined ? { maxPayout } : {}),
+  });
+});
+
+// Two dice: the server rolls both dice. The player only sends a pick per die: "odd", "even" or an exact face 1-6.
+// (The old body { target, over } is still accepted until the old web build is gone.)
+const dicePick = z.union([z.enum(["odd", "even"]), z.number().int().min(1).max(6)]);
 gamesRouter.post("/dice", async (req, res) => {
+  if (req.body && req.body.pick1 !== undefined) {
+    const b = z.object({ amount, pick1: dicePick, pick2: dicePick, idempotencyKey: idem }).parse(req.body);
+    // playInstant -> E.dice(rtp, params.target, params.over): a selection object in `target` selects the two-dice game.
+    res.json(await G.playInstant(uid(req), "dice", b.amount, { target: { pick1: b.pick1, pick2: b.pick2 }, over: false }, b.idempotencyKey));
+    return;
+  }
   const b = z.object({ amount, target: z.number().int().min(2).max(98), over: z.boolean(), idempotencyKey: idem }).parse(req.body);
   res.json(await G.playInstant(uid(req), "dice", b.amount, { target: b.target * 100, over: b.over }, b.idempotencyKey));
 });
