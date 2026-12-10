@@ -1,6 +1,7 @@
 /* Real Ethiopian 50-cent coin faces. Scoped under .coin-wrap so it overrides the old gradient-coin
    rules in app/globals.css (.coin) without editing that file. The flip transform lives in .coin.flipping. */
 .coin-wrap .coin {
+  position: relative;
   width: 96px;
   height: 96px;
   padding: 0;
@@ -19,4 +20,20 @@
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
+}
+/* Hidden until loaded so a half-loaded image never flashes under the label. */
+.coin-wrap .coin-img.pending { opacity: 0; }
+/* Text fallback: only rendered while the image is loading or if it failed. Same gold disc as the old coin. */
+.coin-wrap .coin-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 3px solid var(--accent-gold);
+  background: radial-gradient(circle at 30% 30%, #ffd85c, #b88000);
+  color: #1a1200;
+  font-weight: 800;
+  font-size: 15px;
 }
