@@ -471,22 +471,41 @@ th { color: var(--text-muted); font-weight: 700; font-size: 12px; }
 .linkbtn { background: none; border: none; color: var(--accent-cyan); cursor: pointer; padding: 8px 0; min-height: 40px; font-size: 14px; text-decoration: underline; }
 .testbar { background: var(--accent-violet); color: #ffffff; text-align: center; font-size: 13px; font-weight: 700; padding: 6px 10px; }
 
-.coin-wrap { perspective: 600px; display: flex; justify-content: center; margin: 10px 0; }
-.coin {
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 15px;
+/* ---- Coinflip: 3D flip, waiting bob, WebP -> PNG -> CSS-gold fallback ---- */
+.coin-wrap { --coin-size: 112px; display: flex; flex-direction: column; align-items: center; margin: 10px 0 14px; }
+.coin-bob { width: var(--coin-size); height: var(--coin-size); perspective: 700px; will-change: transform; }
+.coin-wrap.is-idle .coin-bob { animation: coin-bob 1.8s ease-in-out infinite alternate; }   /* waiting bob */
+.coin-wrap.is-busy .coin-bob { animation: coin-toss 0.9s ease-in-out infinite; }            /* toss while the server decides */
+.coin3d { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateY(var(--rest, 0deg)); }
+.coin3d.is-spin { animation: coin-spin 0.7s linear infinite; }
+.coin3d.is-land { animation: coin-land 0.7s cubic-bezier(0.15, 0.85, 0.25, 1) forwards; }
+.coin-face {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+}
+.coin-tails { transform: rotateY(180deg); }
+.coin-face img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity 0.2s ease; pointer-events: none; user-select: none; -webkit-user-drag: none;
+}
+.coin-face.is-art img { opacity: 1; }
+/* Gold CSS coin: shown while the artwork loads and when both WebP and PNG fail. The label lives here only. */
+.coin-face.is-css {
   border: 3px solid var(--accent-gold);
   background: radial-gradient(circle at 30% 30%, #ffd85c, #b88000);
   color: #1a1200;
-  transition: transform 0.55s cubic-bezier(0.2, 0.8, 0.3, 1.2);
 }
-.coin.flipping { transform: rotateY(540deg) scale(1.06); }
+.coin-label { position: relative; z-index: 1; padding: 0 6px; font-weight: 800; font-size: 15px; letter-spacing: 0.04em; text-align: center; }
+.coin-shadow { width: calc(var(--coin-size) * 0.6); height: 10px; margin-top: 8px; border-radius: 50%; background: rgba(0, 0, 0, 0.4); filter: blur(4px); }
+.coin-wrap.is-idle .coin-shadow { animation: coin-shadow-idle 1.8s ease-in-out infinite alternate; }
+.coin-wrap.is-busy .coin-shadow { animation: coin-shadow-toss 0.9s ease-in-out infinite; }
+@keyframes coin-bob { from { transform: translateY(0); } to { transform: translateY(-6px); } }
+@keyframes coin-toss { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-26px) scale(1.08); } }
+@keyframes coin-spin { from { transform: rotateY(var(--rest, 0deg)); } to { transform: rotateY(calc(var(--rest, 0deg) + 360deg)); } }
+@keyframes coin-land { from { transform: rotateY(var(--from, 0deg)); } to { transform: rotateY(var(--to, 0deg)); } }
+@keyframes coin-shadow-idle { from { transform: scaleX(1); opacity: 0.4; } to { transform: scaleX(0.88); opacity: 0.25; } }
+@keyframes coin-shadow-toss { 0%, 100% { transform: scaleX(1); opacity: 0.4; } 50% { transform: scaleX(0.6); opacity: 0.15; } }
 .wheel-spin { transition: transform 1.1s cubic-bezier(0.15, 0.85, 0.2, 1); }
 
 .inline-panel {
@@ -577,4 +596,9 @@ th { color: var(--text-muted); font-weight: 700; font-size: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* Reduced motion: no bobbing, tossing or spinning. The coin simply shows the right face. */
+@media (prefers-reduced-motion: reduce) {
+  .coin-bob, .coin3d, .coin-shadow { animation: none !important; }
 }
