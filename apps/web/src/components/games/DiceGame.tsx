@@ -3,18 +3,25 @@ import { useEffect, useRef, useState } from "react";
 import type { GameProps } from "./types";
 import { api, API_CONFIGURED } from "../../lib/firebase";
 import { fmt } from "../../ui";
+import { type DicePick, pickLabel } from "./diceInfo";
 import "./dice.css";
 
 const TEXT = {
   en: {
-    chance: "Win chance", over: "Roll over", under: "Roll under", play: "Play Dice", target: "Target",
-    multiplier: "Multiplier", payout: "Potential payout", rolled: "Rolled", win: "WIN", lose: "LOSS", push: "PUSH",
-    rolling: "Rolling…", hint: "Place your bet and roll", soundOn: "Sound on", soundOff: "Sound off", gauge: "Dice gauge",
+    step2: "2 · Pick the dice", step3: "3 · Roll",
+    easy: "Easy Odds", exact: "Exact Numbers", first: "1st Dice", second: "2nd Dice",
+    odd: "Odd", even: "Even", oddHint: "1 · 3 · 5", evenHint: "2 · 4 · 6",
+    chance: "Win chance", multiplier: "Multiplier", payout: "Potential payout",
+    play: "Roll Dice", rolling: "Rolling…", hint: "Pick both dice, then roll",
+    rolled: "Rolled", win: "WIN", lose: "LOSS", push: "PUSH", soundOn: "Sound on", soundOff: "Sound off",
   },
   am: {
-    chance: "የማሸነፍ እድል", over: "ከፍ ይሁን", under: "ዝቅ ይሁን", play: "ዳይስ ተጫወት", target: "ዒላማ",
-    multiplier: "ማባዣ", payout: "ሊገኝ የሚችል ክፍያ", rolled: "የወጣው", win: "አሸነፉ", lose: "ተሸነፉ", push: "እኩል",
-    rolling: "እየተንከባለለ…", hint: "ውርርድ ያስገቡና ያንከባልሉ", soundOn: "ድምፅ ክፍት", soundOff: "ድምፅ ዝግ", gauge: "የዳይስ መለኪያ",
+    step2: "2 · ዳይሶችን ይምረጡ", step3: "3 · ያንከባልሉ",
+    easy: "ቀላል ዕድል", exact: "ትክክለኛ ቁጥር", first: "1ኛ ዳይስ", second: "2ኛ ዳይስ",
+    odd: "ጎዶሎ", even: "ጥንድ", oddHint: "1 · 3 · 5", evenHint: "2 · 4 · 6",
+    chance: "የማሸነፍ እድል", multiplier: "ማባዣ", payout: "ሊገኝ የሚችል ክፍያ",
+    play: "ዳይስ አንከባልል", rolling: "እየተንከባለለ…", hint: "ሁለቱንም ዳይሶች ይምረጡና ያንከባልሉ",
+    rolled: "የወጣው", win: "አሸነፉ", lose: "ተሸነፉ", push: "እኩል", soundOn: "ድምፅ ክፍት", soundOff: "ድምፅ ዝግ",
   },
 };
 
@@ -22,7 +29,7 @@ const TEXT = {
 const MIN_ROLL_MS = 800; // the tumble always shows at least this long, even on a fast connection
 const SETTLE_MS = 650;   // landing animation; the result badge and sound come right after it
 
-// ---------- face helpers ----------
+// ---------- dice faces ----------
 // Rotation that brings face n to the front. Always "rotateX() rotateY()" so the settle keyframe interpolates as spins.
 const SHOW: Record<number, string> = {
   1: "rotateX(0deg) rotateY(0deg)",
@@ -38,14 +45,9 @@ const PIPS: Record<number, number[]> = {
 };
 const FACES = [1, 2, 3, 4, 5, 6];
 
-// The pips are decoration only. The number on the badge is the real server roll; the two faces are derived from it.
-function facesFor(roll: number): [number, number] {
-  return [1 + (Math.floor(roll) % 6), 1 + (Math.round(roll * 100) % 6)];
-}
-
-function Die({ face }: { face: number }) {
+function Die({ face, mark }: { face: number; mark?: "hit" | "miss" }) {
   return (
-    <div className="die" aria-hidden="true">
+    <div className={"die" + (mark ? " " + mark : "")} aria-hidden="true">
       <div className="die-fly">
         <div className="die-tilt">
           <div className="die-cube" style={{ transform: SHOW[face] }}>
@@ -59,12 +61,51 @@ function Die({ face }: { face: number }) {
           </div>
         </div>
       </div>
+      {mark && <span className={"die-mark " + mark}>{mark === "hit" ? "✓" : "✕"}</span>}
     </div>
   );
 }
 
+// ---------- picks & odds ----------
+type Mode = "easy" | "exact";
+const faceOf = (n: unknown): number | null => {
+  const v = Number(n);
+  return Number.isInteger(v) && v >= 1 && v <= 6 ? v : null;
+};
+// Same rules as the server (engine.ts): Odd/Even covers 3 faces, an exact number covers 1.
+const hits = (p: unknown, face: number): boolean => (p === "odd" ? face % 2 === 1 : p === "even" ? face % 2 === 0 : Number(p) === face);
+const faceCount = (p: DicePick): number => (p === "odd" || p === "even" ? 3 : 1);
+
+interface Odds { multipliers: Record<string, number>; maxPayout?: number }
+let oddsCache: { o: Odds; t: number } | null = null;
+
+// One tiny request per minute at most. The server owns the RTP; the page only looks the multiplier up.
+function useDiceOdds(): Odds | null {
+  const [odds, setOdds] = useState<Odds | null>(oddsCache ? oddsCache.o : null);
+  useEffect(() => {
+    if (!API_CONFIGURED) return;
+    if (oddsCache && Date.now() - oddsCache.t < 60_000) { setOdds(oddsCache.o); return; }
+    let dead = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (attempt: number) => {
+      api("/games/dice/odds")
+        .then((r: any) => {
+          if (dead) return;
+          if (r && r.multipliers) { oddsCache = { o: r, t: Date.now() }; setOdds(r); }
+        })
+        .catch(() => { if (!dead && attempt < 3) timer = setTimeout(() => load(attempt + 1), 3000 * (attempt + 1)); }); // flaky 2G: retry
+    };
+    load(0);
+    return () => { dead = true; if (timer) clearTimeout(timer); };
+  }, []);
+  return odds;
+}
+
+const money = (n: number) => Math.floor(n * 100 + 1e-9) / 100; // same rounding as the server
+
 // ---------- Web Audio (no files, created on the first tap) ----------
 let actx: AudioContext | null = null;
+let noiseBuf: AudioBuffer | null = null;
 function audio(): AudioContext | null {
   try {
     if (!actx) {
@@ -92,12 +133,42 @@ function tone(c: AudioContext, f0: number, f1: number, at: number, dur: number, 
   o.start(at);
   o.stop(at + dur + 0.03);
 }
+// One short "clack" of filtered noise: lots of these in a row sound like dice rattling.
+function clack(c: AudioContext, at: number, vol: number) {
+  if (!noiseBuf) {
+    const len = Math.floor(c.sampleRate * 0.06);
+    noiseBuf = c.createBuffer(1, len, c.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = c.createBufferSource();
+  src.buffer = noiseBuf;
+  const f = c.createBiquadFilter();
+  f.type = "bandpass";
+  f.frequency.value = 1500 + Math.random() * 2500;
+  f.Q.value = 1.2;
+  const g = c.createGain();
+  g.gain.setValueAtTime(vol, at);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + 0.06);
+  src.connect(f);
+  f.connect(g);
+  g.connect(c.destination);
+  src.start(at);
+}
 const sfx = {
-  tumble() {
+  rattle() {
     const c = audio();
     if (!c) return;
     const t = c.currentTime;
-    for (let i = 0; i < 9; i++) tone(c, 650 + Math.random() * 600, 160, t + i * 0.075 + Math.random() * 0.02, 0.05, "square", 0.04);
+    for (let i = 0; i < 14; i++) clack(c, t + i * 0.05 + Math.random() * 0.03, 0.1 + Math.random() * 0.08);
+  },
+  land() {
+    const c = audio();
+    if (!c) return;
+    const t = c.currentTime;
+    clack(c, t, 0.22);
+    clack(c, t + 0.11, 0.16);
+    tone(c, 140, 70, t, 0.12, "sine", 0.1);
   },
   win() {
     const c = audio();
@@ -118,54 +189,46 @@ const sfx = {
 };
 const MUTE_KEY = "akbet.dice.mute";
 
-// ---------- live quote (server-authoritative multiplier) ----------
-interface Quote { multiplier: number; chance: number; maxPayout?: number }
-const quoteCache = new Map<string, { q: Quote; t: number }>();
-
-function useDiceQuote(target: number, over: boolean): Quote | null {
-  const key = `${target}:${over ? 1 : 0}`;
-  const [state, setState] = useState<{ key: string; q: Quote | null } | null>(null);
-  useEffect(() => {
-    if (!API_CONFIGURED) return;
-    const hit = quoteCache.get(key);
-    if (hit && Date.now() - hit.t < 60_000) {
-      setState({ key, q: hit.q });
-      return;
-    }
-    let dead = false;
-    const id = setTimeout(() => {
-      api(`/games/dice/quote?target=${target}&over=${over}`)
-        .then((r: any) => {
-          if (dead) return;
-          if (r && typeof r.multiplier === "number") {
-            quoteCache.set(key, { q: r, t: Date.now() });
-            setState({ key, q: r });
-          } else setState({ key, q: null });
-        })
-        .catch(() => { if (!dead) setState({ key, q: null }); });
-    }, 220);
-    return () => { dead = true; clearTimeout(id); };
-  }, [key, target, over]);
-  return state && state.key === key ? state.q : null;
-}
-
-const money = (n: number) => Math.floor(n * 100 + 1e-9) / 100; // same rounding as the server
-
 type Phase = "idle" | "rolling" | "settling";
+type TextSet = (typeof TEXT)["en"];
+
+function PickRow({ title, value, mode, locked, s, lang, onPick }: {
+  title: string; value: DicePick; mode: Mode; locked: boolean; s: TextSet; lang: "en" | "am"; onPick: (p: DicePick) => void;
+}) {
+  return (
+    <div className="dice-pick" role="group" aria-label={title}>
+      <div className="dice-pick-title">{title}: <b>{pickLabel(value, lang)}</b></div>
+      {mode === "easy" ? (
+        <div className="grid2">
+          {(["odd", "even"] as const).map((k) => (
+            <button key={k} type="button" disabled={locked} aria-pressed={value === k} className={"btn" + (value === k ? "" : " ghost")} onClick={() => onPick(k)}>
+              <span>{k === "odd" ? s.odd : s.even}<small className="dice-hint-s">{k === "odd" ? s.oddHint : s.evenHint}</small></span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="dice-faces">
+          {([1, 2, 3, 4, 5, 6] as const).map((n) => (
+            <button key={n} type="button" disabled={locked} aria-pressed={value === n} className={"chip tabular" + (value === n ? " on" : "")} onClick={() => onPick(n)}>{n}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet }: GameProps) {
   const s = TEXT[lang];
-  const [chance, setChance] = useState(50);
-  const [over, setOver] = useState(false);
+  const [mode, setMode] = useState<Mode>("easy");
+  const [pick1, setPick1] = useState<DicePick>("odd");
+  const [pick2, setPick2] = useState<DicePick>("odd");
   const [phase, setPhase] = useState<Phase>("idle");
-  const [shown, setShown] = useState<any>(() => (lastOut?.game === "dice" ? lastOut : null));
+  const [shown, setShown] = useState<any>(() => (lastOut?.game === "dice" && faceOf(lastOut.die1) && faceOf(lastOut.die2) ? lastOut : null));
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(false);
   const alive = useRef(true);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const target = over ? 100 - chance : chance;
-  const quote = useDiceQuote(target, over);
+  const odds = useDiceOdds();
   const locked = disabled || busy || phase !== "idle";
 
   useEffect(() => {
@@ -174,10 +237,10 @@ export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet
     return () => { alive.current = false; timers.current.forEach(clearTimeout); };
   }, []);
 
-  // keep the tumble sound going while a slow request is still in flight
+  // keep the rattle going while a slow request is still in flight
   useEffect(() => {
     if (phase !== "rolling") return;
-    const id = setInterval(() => { if (!mutedRef.current) sfx.tumble(); }, 700);
+    const id = setInterval(() => { if (!mutedRef.current) sfx.rattle(); }, 750);
     return () => clearInterval(id);
   }, [phase]);
 
@@ -191,44 +254,61 @@ export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet
 
   const wait = (ms: number) => new Promise<void>((res) => { timers.current.push(setTimeout(res, ms)); });
 
+  const switchMode = (m: Mode) => {
+    if (locked || m === mode) return;
+    setMode(m);
+    // keep the player's choice where possible: Odd -> 1, Even -> 2, and an exact number -> its Odd/Even
+    const conv = (p: DicePick): DicePick => (m === "exact" ? (p === "odd" ? 1 : p === "even" ? 2 : p) : (typeof p === "number" ? (p % 2 === 1 ? "odd" : "even") : p));
+    setPick1(conv(pick1));
+    setPick2(conv(pick2));
+  };
+
+  const ways = faceCount(pick1) * faceCount(pick2); // out of 36
+  const chancePct = Number(((ways / 36) * 100).toFixed(2));
+  const waysMult = (w: number): number | null => (odds && typeof odds.multipliers[String(w)] === "number" ? odds.multipliers[String(w)] : null);
+  const mult = waysMult(ways);
+  let potential: number | null = null;
+  if (mult !== null && amount > 0) {
+    potential = money(amount * mult);
+    if (odds && typeof odds.maxPayout === "number" && odds.maxPayout > 0) potential = Math.min(potential, odds.maxPayout);
+  }
+
   const play = async () => {
     if (locked || !(amount > 0)) return;
     setPhase("rolling");
-    if (!mutedRef.current) { audio(); sfx.tumble(); } // the tap is the user gesture that unlocks audio
+    if (!mutedRef.current) { audio(); sfx.rattle(); } // the tap is the user gesture that unlocks audio
     const t0 = Date.now();
     let r: any;
     try {
-      r = await runBet("/games/dice", { amount, target, over });
+      r = await runBet("/games/dice", { amount, pick1, pick2 });
     } catch {
       r = undefined;
     }
     const left = MIN_ROLL_MS - (Date.now() - t0);
     if (left > 0) await wait(left);
     if (!alive.current) return;
-    if (r && r.game === "dice" && r.roll !== undefined) {
+    if (r && r.game === "dice" && faceOf(r.die1) && faceOf(r.die2)) {
       setShown(r);
       setPhase("settling");
+      if (!mutedRef.current) sfx.land();
       await wait(SETTLE_MS);
       if (!alive.current) return;
       setPhase("idle");
-      if (!mutedRef.current) (r.won ? sfx.win : r.push ? undefined : sfx.loss)?.();
+      if (!mutedRef.current) { if (r.won) sfx.win(); else if (!r.push) sfx.loss(); }
     } else {
       setPhase("idle"); // error or rejected bet: the hub already shows the message
     }
   };
 
   // ---- derived display ----
-  const roll = shown ? Number(shown.roll) : null;
-  const [fa, fb] = roll !== null ? facesFor(roll) : [3, 5];
+  const d1 = shown ? Number(shown.die1) : 3;
+  const d2 = shown ? Number(shown.die2) : 5;
   const outcome: "win" | "lose" | "push" | null = !shown || phase !== "idle" ? null : shown.won ? "win" : shown.push ? "push" : "lose";
-  const winStart = over ? target : 0;
-  const winWidth = over ? 100 - target : target;
-  const mult = quote ? quote.multiplier : null;
-  let potential: number | null = null;
-  if (mult !== null && amount > 0) {
-    potential = money(amount * mult);
-    if (quote && typeof quote.maxPayout === "number" && quote.maxPayout > 0) potential = Math.min(potential, quote.maxPayout);
-  }
+  const hasPicks = !!shown && shown.pick1 !== undefined && shown.pick2 !== undefined;
+  const mark1 = outcome && hasPicks ? (hits(shown.pick1, d1) ? "hit" : "miss") : undefined;
+  const mark2 = outcome && hasPicks ? (hits(shown.pick2, d2) ? "hit" : "miss") : undefined;
+  const easyM = waysMult(9);
+  const exactM = waysMult(1);
 
   return (
     <div className="dice-wrap">
@@ -238,18 +318,18 @@ export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet
         </div>
         <div className="dice-shadow" aria-hidden="true" />
         <div className="dice-row">
-          <Die face={fa} />
-          <Die face={fb} />
+          <Die face={d1} mark={mark1} />
+          <Die face={d2} mark={mark2} />
         </div>
         <button type="button" className="dice-mute" onClick={toggleMute} aria-pressed={muted} aria-label={muted ? s.soundOff : s.soundOn} title={muted ? s.soundOff : s.soundOn}>
           {muted ? "🔇" : "🔊"}
         </button>
         {phase === "rolling" && <div className="dice-hint" role="status">{s.rolling}</div>}
         {phase === "idle" && !shown && <div className="dice-hint">{s.hint}</div>}
-        {outcome && roll !== null && (
+        {outcome && (
           <div className="dice-badge" role="status" aria-live="polite">
             <span>{s.rolled}</span>
-            <span className="num">{roll.toFixed(2)}</span>
+            <span className="num">{d1} + {d2}</span>
             <span className={"tag " + outcome}>{outcome === "win" ? s.win : outcome === "push" ? s.push : s.lose}</span>
             {outcome === "win" && <span className="amt win">+{fmt(shown.payout)}</span>}
             {outcome === "lose" && <span className="amt lose">−{fmt(shown.bet)}</span>}
@@ -257,18 +337,25 @@ export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet
         )}
       </div>
 
-      <svg viewBox="0 0 300 44" style={{ width: "100%", height: "auto", marginBottom: 8 }} role="img" aria-label={s.gauge}>
-        <rect x="6" y="16" width="288" height="14" rx="7" fill="var(--red)" opacity="0.35" />
-        <rect x={6 + (winStart / 100) * 288} y="16" width={(winWidth / 100) * 288} height="14" rx="7" fill="var(--green)" opacity="0.85" />
-        {roll !== null && phase === "idle" && (
-          <g style={{ transition: "transform 0.25s ease" }} transform={`translate(${6 + (roll / 100) * 288}, 0)`}>
-            <polygon points="-5,6 5,6 0,14" fill="var(--gold)" />
-            <text x="0" y="42" textAnchor="middle" fill="var(--gold)" fontSize="11" fontWeight="700">{roll.toFixed(2)}</text>
-          </g>
-        )}
-      </svg>
+      <p className="dice-step">{s.step2}</p>
+      <div className="dice-mode" role="group">
+        <button type="button" disabled={locked} aria-pressed={mode === "easy"} className={mode === "easy" ? "on" : ""} onClick={() => switchMode("easy")}>
+          <b>{s.easy}</b>
+          <small>25%{easyM !== null ? ` · ${easyM.toFixed(2)}x` : ""}</small>
+        </button>
+        <button type="button" disabled={locked} aria-pressed={mode === "exact"} className={mode === "exact" ? "on" : ""} onClick={() => switchMode("exact")}>
+          <b>{s.exact}</b>
+          <small>2.78%{exactM !== null ? ` · ${exactM.toFixed(2)}x` : ""}</small>
+        </button>
+      </div>
+      <PickRow title={s.first} value={pick1} mode={mode} locked={locked} s={s} lang={lang} onPick={setPick1} />
+      <PickRow title={s.second} value={pick2} mode={mode} locked={locked} s={s} lang={lang} onPick={setPick2} />
 
       <div className="dice-stats">
+        <div className="dice-stat">
+          <span className="k">{s.chance}</span>
+          <span className="v">{chancePct}%</span>
+        </div>
         <div className="dice-stat">
           <span className="k">{s.multiplier}</span>
           <span className="v mult">{mult !== null ? `${mult.toFixed(2)}x` : "—"}</span>
@@ -279,28 +366,7 @@ export default function DiceGame({ amount, busy, disabled, lang, lastOut, runBet
         </div>
       </div>
 
-      <div className="top" style={{ marginBottom: 4 }}>
-        <span className="muted">{s.chance}: <b>{chance}%</b></span>
-        <span className="muted">{s.target}: <b>{over ? `≥ ${target}` : `< ${target}`}</b></span>
-      </div>
-      <input
-        type="range"
-        min={2}
-        max={98}
-        value={chance}
-        disabled={locked}
-        onChange={(e) => setChance(Number(e.target.value))}
-        style={{ width: "100%", marginBottom: 8 }}
-        aria-label={s.chance}
-      />
-      <div className="scroll" style={{ marginBottom: 8 }}>
-        {[10, 25, 50, 75].map((c) => (
-          <button key={c} type="button" disabled={locked} className={"btn small " + (chance === c ? "" : "ghost")} onClick={() => setChance(c)}>{c}%</button>
-        ))}
-        <button type="button" disabled={locked} className={"btn small " + (over ? "" : "ghost")} onClick={() => setOver((v) => !v)}>
-          {over ? s.over : s.under}
-        </button>
-      </div>
+      <p className="dice-step">{s.step3}</p>
       <button className="btn block" disabled={locked || !(amount > 0)} onClick={play}>
         {phase === "idle" ? s.play : s.rolling}
       </button>
