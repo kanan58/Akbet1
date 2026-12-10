@@ -1,0 +1,33 @@
+.wheel-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0 12px;
+}
+
+.wheel-svg {
+  width: min(78vw, 280px);
+  height: auto;
+  display: block;
+}
+
+/* Only transform animates: GPU-friendly, no layout or paint work per frame. */
+.wheel-rot {
+  transform-origin: 120px 120px;
+  transition: transform 3.4s cubic-bezier(0.12, 0.72, 0.14, 1);
+  will-change: transform;
+}
+
+.wheel-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel-rot {
+    transition-duration: 0.01s;
+  }
+}
