@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, API_CONFIGURED } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
 import { diceSummary } from "./diceInfo";
+import BetChips from "../BetChips";
 import {
   AmountPresets,
   Badge,
@@ -335,7 +336,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         {game !== "multi-hot-5" && (
           <>
             <p className="muted" style={{ marginTop: 0 }}>{game === "dice" ? "1 · " : ""}{t("bet")}</p>
-            <AmountPresets presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
+            <BetChips presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
             <input
               className="input tabular"
               type="number"
