@@ -1,0 +1,77 @@
+.chip-rack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+/* One element + one pseudo-element: striped edge (conic gradient) and a dashed-ring face. No images. */
+.chip-casino {
+  --chip: #1f5fa8;
+  position: relative;
+  width: 56px;
+  height: 56px;
+  min-width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  color: #fff;
+  font: inherit;
+  font-weight: 800;
+  font-size: 15px;
+  background: repeating-conic-gradient(#f4efe2 0 15deg, var(--chip) 15deg 30deg);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 3px 0 rgba(0, 0, 0, 0.45), 0 6px 10px rgba(0, 0, 0, 0.3);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chip-casino::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.22), rgba(0, 0, 0, 0.28)), var(--chip);
+  border: 2px dashed rgba(255, 255, 255, 0.78);
+}
+
+.chip-casino .chip-face {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.chip-casino.sm {
+  font-size: 12.5px;
+}
+
+.chip-casino.on {
+  transform: translateY(-4px) scale(1.05);
+  box-shadow: 0 0 0 2px #0d0b0e, 0 0 0 4px #f2d98a, 0 9px 12px rgba(0, 0, 0, 0.4);
+}
+
+.chip-casino:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.chip-casino:focus-visible {
+  outline: 2px solid #f2d98a;
+  outline-offset: 3px;
+}
+
+.chip-casino:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: saturate(0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip-casino {
+    transition: none;
+  }
+}
