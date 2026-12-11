@@ -208,3 +208,28 @@ telegramWebhookRouter.post("/", async (req: Request, res: Response) => {
   }
   res.json({ ok: true });
 });
+
+// Registers the webhook with Telegram on every start, so nobody has to open setWebhook links by hand.
+// Needs TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET. The public address comes from PUBLIC_API_URL, else Render's RENDER_EXTERNAL_URL.
+// Never logs the token or the secret.
+export async function ensureTelegramWebhook(): Promise<void> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+  const base = (process.env.PUBLIC_API_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim() || "").replace(/\/+$/, "");
+  if (!token || !secret || !base) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "Telegram webhook not registered: set TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and PUBLIC_API_URL" }));
+    return;
+  }
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: `${base}/telegram/webhook`, secret_token: secret, allowed_updates: ["message"] }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const j: any = await r.json().catch(() => ({}));
+    console.log(JSON.stringify({ severity: j?.ok ? "INFO" : "WARNING", message: "Telegram setWebhook", ok: !!j?.ok, status: r.status, description: String(j?.description ?? "").slice(0, 120) }));
+  } catch (e: any) {
+    console.warn(JSON.stringify({ severity: "WARNING", message: "Telegram setWebhook error", detail: String(e?.name ?? e).slice(0, 80) }));
+  }
+}
