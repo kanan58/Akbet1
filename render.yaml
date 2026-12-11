@@ -52,6 +52,23 @@ services:
         value: "5000"
       - key: SMS_WEBHOOK_SECRET
         sync: false
+      # Sign-up / password-reset codes (auth/otp.ts, auth/telegramWebhook.ts, auth/mailer.ts)
+      # Pepper mixed into the stored code hashes. Required in production: without it the API answers 503 on /auth/*.
+      - key: OTP_PEPPER
+        generateValue: true
+      # Telegram bot from @BotFather. After the first deploy register the webhook (see services/api/.env.example).
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      # A-Z a-z 0-9 _ - only (Telegram's secret_token rule). Use the same value in setWebhook.
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      # Email codes through Resend. EMAIL_FROM must be on a domain verified in Resend.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: ODDS_API_KEY
         sync: false
       - key: JOB_SECRET
