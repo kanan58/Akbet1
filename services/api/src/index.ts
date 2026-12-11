@@ -9,6 +9,8 @@ import { pool, HttpError, isDbUnavailable, withDbRetry, withTx } from "./db.js";
 import { parseOrigins } from "./cors.js";
 import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
 import { authenticate, requireRole, subAdminReadOnly, errorHandler } from "./auth/rbac.js";
+import { authPublicRouter } from "./auth/authPublic.js";
+import { telegramWebhookRouter } from "./auth/telegramWebhook.js";
 import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
 import { adminRouter } from "./routes/admin.js";
@@ -99,6 +101,10 @@ app.use((req, res, next) => {
   next();
 });
 
+// Telegram bot webhook: protected by TELEGRAM_WEBHOOK_SECRET. Before the per-IP limiter (all updates come from Telegram's
+// few IPs), before App Check and before authenticate (Telegram sends neither).
+app.use("/telegram/webhook", telegramWebhookRouter);
+
 const STAGING_NO_LIMITS = process.env.DISABLE_RATE_LIMITS === "true";   // load tests on a STAGING copy only. never in production
 app.use(rateLimit({ windowMs: 60_000, limit: 200, skip: () => STAGING_NO_LIMITS }));   // per IP
 
@@ -118,6 +124,9 @@ app.use(async (req, res, next) => {
   if (!t) return res.status(401).json({ error: "App check required", code: "APP_CHECK_REQUIRED" });
   try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed", code: "APP_CHECK_FAILED" }); }
 });
+
+// Public sign-up / password reset (OTP). No login yet, so BEFORE authenticate; it has its own per-IP limits.
+app.use("/auth", authPublicRouter);
 
 app.use(authenticate, subAdminReadOnly);
 
