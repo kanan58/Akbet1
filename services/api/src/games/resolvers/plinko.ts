@@ -1,4 +1,4 @@
-import type { Rng } from '../fair';
+import type { Rng } from '../fair.js';
 
 export type PlinkoRisk = 'low' | 'med' | 'high';
 export type PlinkoRows = 8 | 12 | 16;
