@@ -9,6 +9,8 @@ import { pool, HttpError, isDbUnavailable, withDbRetry, withTx } from "./db.js";
 import { parseOrigins } from "./cors.js";
 import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
 import { authenticate, requireRole, subAdminReadOnly, errorHandler } from "./auth/rbac.js";
+import { authPublicRouter } from "./auth/authPublic.js";
+import { telegramWebhookRouter } from "./auth/telegramWebhook.js";
 import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
 import { adminRouter } from "./routes/admin.js";
@@ -110,6 +112,7 @@ app.get("/ready", async (_req, res) => {
 
 app.use("/jobs", jobsRouter);   // protected by JOB_SECRET, not by login
 app.use("/pay/webhooks", payWebhookRouter);   // protected by HMAC signature / webhook secret
+app.use("/telegram/webhook", telegramWebhookRouter);   // protected by the TELEGRAM_WEBHOOK_SECRET header; Telegram cannot send an App Check token
 
 // ---- App Check: only your real app may call the API (turn on with APPCHECK_ENFORCE=true) ----
 app.use(async (req, res, next) => {
@@ -118,6 +121,9 @@ app.use(async (req, res, next) => {
   if (!t) return res.status(401).json({ error: "App check required", code: "APP_CHECK_REQUIRED" });
   try { await getAppCheck().verifyToken(t); next(); } catch { res.status(401).json({ error: "App check failed", code: "APP_CHECK_FAILED" }); }
 });
+
+// Public sign-up / password-reset routes: no login yet, so they sit BEFORE authenticate (after App Check).
+app.use("/auth", authPublicRouter);
 
 app.use(authenticate, subAdminReadOnly);
 
