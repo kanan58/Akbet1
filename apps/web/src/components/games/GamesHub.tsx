@@ -77,6 +77,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [round, setRound] = useState("");
   const [opened, setOpened] = useState<number[]>([]);
   const [mines, setMines] = useState<number[]>([]);
+  const [hit, setHit] = useState<number | null>(null);
   const [minesInfo, setMinesInfo] = useState<{ multiplier: number; next: number } | null>(null);
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
   const [out, setOut] = useState<any>(null);
@@ -99,6 +100,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setMinesInfo({ multiplier: r.multiplier, next: r.next });
       setOpened(r.picks);
       setMineCount(r.mines);
+      if (Number(r.bet) > 0) setAmount(Number(r.bet));   // a resumed round: show the payout of the stake that was really placed
+      setHit(null);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
@@ -206,6 +209,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (!validBet()) return;
     setOpened([]);
     setMines([]);
+    setHit(null);
     const key = idemKeyRef.current;
     const r = await run(() => post("/games/mines/start", { amount, mines: mineCount, idempotencyKey: key }));
     if (r?.roundId) {
@@ -229,6 +233,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     const r = await run(() => post("/games/mines/pick", { roundId: round, tile: i }));
     if (!r) return;
     if (r.safe === false) {
+      setHit(typeof r.hit === "number" ? r.hit : i);
       setMines(r.mines);
       setRound("");
       setMinesInfo(null);
@@ -254,6 +259,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setRound("");
     setOpened([]);
     setMines([]);
+    setHit(null);
     setMinesInfo(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
@@ -396,6 +402,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             busy={busy}
             disabled={off}
             lang={lang}
+            hit={hit}
+            lastOut={out}
             onStart={startMines}
             onCashout={cashMines}
             onPick={pickTile}
