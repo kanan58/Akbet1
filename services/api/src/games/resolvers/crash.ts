@@ -1,4 +1,4 @@
-import type { Rng } from '../fair';
+import type { Rng } from '../fair.js';
 
 export const CRASH_EDGE_PERCENT = 1;
 const GROWTH_PER_SEC = 0.1; // multiplier(t) = e^(0.1 t): ~2x at 6.9s
