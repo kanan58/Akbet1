@@ -1,4 +1,4 @@
-import type { Rng } from '../fair';
+import type { Rng } from '../fair.js';
 
 export const MINES_SIZE = 25;
 const EDGE_PERCENT = 1;
