@@ -140,7 +140,7 @@ async function createCustomerAccount(ch: Challenge, password: string) {
   const p = ch.payload ?? {};
   const viaTelegram = ch.channel === "telegram";
   const phone: string | null = viaTelegram ? ch.target_phone_e164 : (p.phone ?? null);
-  const email: string | null = viaTelegram ? (p.email ?? null) : ch.target_email;
+  const email: string | null = viaTelegram ? null : ch.target_email;   // phone sign-ups are phone-only (an unverified email would lock them in read-only mode)
   const fullName: string | null = p.fullName ?? null;
   const phoneVerified = viaTelegram;                       // the Telegram contact check proved the phone
   const emailVerified = !viaTelegram;                      // the emailed code proved the email
