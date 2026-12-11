@@ -1,5 +1,5 @@
-import type { Rng } from '../fair';
-import { payoutFor } from './money';
+import type { Rng } from '../fair.js';
+import { payoutFor } from './money.js';
 
 export type BaccaratBet = 'player' | 'banker' | 'tie';
 export interface Card { rank: number; suit: number } // rank 1-13
