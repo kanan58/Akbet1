@@ -18,6 +18,7 @@ jobs:
       - run: npm run build
       - run: npm run test:sports
       - run: npm run test:auth
+      - run: npm run test:games
       - run: npm run sim
 
   web:
@@ -30,6 +31,7 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm run test:auth
+      - run: npm run test:mines
       - run: npm run build
         env: # dummy, public-style values: only proves the static export builds
           NEXT_PUBLIC_API_URL: https://api.example.invalid

@@ -6,7 +6,8 @@
     "build": "next build",
     "preview": "npx --yes wrangler@4 pages dev out",
     "typecheck": "tsc --noEmit",
-    "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/auth-errors.test.ts"
+    "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/auth-errors.test.ts",
+    "test:mines": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/mines-math.test.ts"
   },
   "dependencies": {
     "firebase": "^11.0.0",

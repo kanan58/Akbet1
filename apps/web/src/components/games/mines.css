@@ -1,0 +1,111 @@
+/* Mines: tactile 5x5 board. CSS + inline SVG only, no images. Colours come from the theme variables in globals.css. */
+.mn-setup { margin-bottom: 4px; }
+.mn-label { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; margin-bottom: 8px; }
+.mn-label b { font-size: 20px; color: var(--accent-gold); font-variant-numeric: tabular-nums; }
+.mn-presets { display: flex; gap: 8px; margin-bottom: 8px; }
+.mn-chip {
+  flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated); color: var(--text-primary); font: inherit; font-weight: 800; font-size: 16px; cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+  touch-action: manipulation;
+}
+.mn-chip.on { background: var(--accent-gold-soft); border-color: var(--accent-gold); color: var(--accent-gold); transform: translateY(-1px); }
+.mn-chip:active:not(:disabled) { transform: translateY(1px); }
+.mn-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+.mn-range { width: 100%; min-height: 32px; margin: 2px 0 6px; accent-color: var(--accent-gold); }
+
+.mn-hud { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mn-stat {
+  min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; text-align: center;
+  border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-subtle);
+}
+.mn-stat span { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.mn-stat b { font-size: 16px; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mn-stat small { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.mn-stat.nxt { border-style: dashed; }
+.mn-stat.pay { border-color: var(--accent-emerald); }
+.mn-stat.pay b { color: var(--accent-emerald); }
+.mn-stat.pay.low { border-color: var(--accent-coral); }
+.mn-stat.pay.low b { color: var(--accent-coral); }
+
+.mn-prog { height: 6px; margin: 10px 0 6px; border-radius: 99px; overflow: hidden; background: var(--bg-elevated); }
+.mn-prog i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-emerald), var(--accent-gold)); transition: width 0.25s ease; }
+.mn-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.mn-trail { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; scrollbar-width: none; }
+.mn-trail::-webkit-scrollbar { display: none; }
+.mn-step {
+  flex: 0 0 auto; padding: 3px 9px; border-radius: 99px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  color: var(--accent-emerald); background: var(--accent-emerald-soft); border: 1px solid var(--accent-emerald);
+}
+.mn-step.cur { color: var(--accent-emerald-ink); background: var(--accent-emerald); }
+.mn-step.nx { color: var(--text-muted); background: transparent; border-style: dashed; border-color: var(--border-subtle); }
+.mn-note { margin: 6px 0 0; font-size: 12px; color: var(--text-muted); }
+.mn-note.warn { color: var(--accent-coral); }
+
+.mn-banner { margin-bottom: 8px; padding: 10px 12px; border-radius: 12px; font-size: 14px; font-weight: 700; text-align: center; animation: mn-pop 0.3s ease both; }
+.mn-banner.win { color: var(--accent-emerald); background: var(--accent-emerald-soft); border: 1px solid var(--accent-emerald); }
+.mn-banner.lose { color: var(--accent-coral); background: var(--accent-coral-soft); border: 1px solid var(--accent-coral); }
+
+.mn-board {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%; max-width: 360px;
+  margin: 12px auto; padding: 8px; border-radius: 16px; background: var(--bg-canvas); border: 1px solid var(--border-subtle);
+}
+.mn-tile {
+  position: relative; display: grid; place-items: center; aspect-ratio: 1 / 1; min-height: 44px; padding: 0; border: 0; border-radius: 10px;
+  color: var(--text-muted); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(180deg, var(--bg-elevated), var(--bg-surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px var(--border-subtle), 0 3px 0 rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.12s ease;
+}
+@media (hover: hover) {
+  .mn-tile:hover:not(:disabled) { filter: brightness(1.18); transform: translateY(-1px); }
+}
+.mn-tile:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px var(--border-subtle), 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+.mn-tile:disabled { cursor: default; }
+.mn-board.idle .mn-tile { opacity: 0.55; }
+.mn-tile.pend { animation: mn-pulse 0.7s ease-in-out infinite; }
+.mn-ico { display: block; width: 58%; height: 58%; }
+
+/* revealed: safe gem */
+.mn-tile.safe {
+  color: var(--accent-emerald-ink);
+  background: linear-gradient(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0)), var(--accent-emerald);
+  box-shadow: 0 0 0 1px var(--accent-emerald), 0 0 12px var(--accent-emerald-soft);
+  animation: mn-gem 0.32s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+/* the mine that ended the round: blast */
+.mn-tile.boom {
+  color: var(--accent-coral-ink);
+  background: linear-gradient(rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)), var(--accent-coral);
+  box-shadow: 0 0 0 2px var(--accent-coral), 0 0 16px var(--accent-coral);
+  animation: mn-shake 0.4s ease both;
+}
+.mn-tile.boom::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 3px solid var(--accent-gold); pointer-events: none;
+  animation: mn-blast 0.5s ease-out both;
+}
+/* sweep at round end: remaining mines and the safe tiles that were never opened, revealed one after another */
+.mn-tile.mine {
+  --o: 0.95; opacity: var(--o); color: var(--accent-coral); background: var(--bg-surface);
+  box-shadow: inset 0 0 0 1px var(--accent-coral);
+  animation: mn-reveal 0.28s ease both; animation-delay: var(--d, 0ms);
+}
+.mn-tile.ghost {
+  --o: 0.4; opacity: var(--o); color: var(--accent-emerald); box-shadow: inset 0 0 0 1px var(--border-subtle);
+  animation: mn-reveal 0.28s ease both; animation-delay: var(--d, 0ms);
+}
+
+@keyframes mn-gem { 0% { transform: scale(0.6) rotate(-8deg); opacity: 0.2; } 60% { transform: scale(1.12) rotate(3deg); opacity: 1; } 100% { transform: none; } }
+@keyframes mn-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-4px); } 40% { transform: translateX(4px); } 60% { transform: translateX(-3px); } 80% { transform: translateX(3px); } }
+@keyframes mn-blast { from { transform: scale(0.3); opacity: 0.9; } to { transform: scale(1.9); opacity: 0; } }
+@keyframes mn-reveal { from { opacity: 0; transform: scale(0.7); } to { opacity: var(--o, 1); transform: none; } }
+@keyframes mn-pulse { 50% { filter: brightness(1.35); } }
+@keyframes mn-pop { from { opacity: 0; transform: translateY(-4px) scale(0.97); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-tile, .mn-chip, .mn-banner, .mn-prog i { animation: none !important; transition: none !important; }
+  .mn-tile.boom::after { display: none; }
+}

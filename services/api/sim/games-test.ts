@@ -1,12 +1,16 @@
 // Checks game break-even push status, HMAC round verification proofs, alert ID validation, and Multi Hot 5 math.
 import { z } from "zod";
 import {
+  MINES_TILES,
   MULTI_HOT_LINES,
   MULTI_HOT_SYMBOLS,
   createRoundSeed,
   floor2,
+  minesMultiplier,
+  minesSurviveProb,
   multiHot5,
   multiHotTable,
+  placeMines,
   roundStatus,
   signRoundProof,
   verifyRoundProof,
@@ -52,5 +56,41 @@ ok("positive integer alert ID passes", alertIdSchema.safeParse("42").success);
 ok("non-numeric alert ID rejected", !alertIdSchema.safeParse("abc").success);
 ok("zero alert ID rejected", !alertIdSchema.safeParse("0").success);
 ok("negative alert ID rejected", !alertIdSchema.safeParse("-5").success);
+
+// ---- Mines math: the server pays floor2(RTP / P(survive k picks)) ----
+ok("mines: 1 mine, first pick survives with 24/25", Math.abs(minesSurviveProb(1, 1) - 24 / 25) < 1e-12);
+ok("mines: 24 mines, first pick survives with 1/25", Math.abs(minesSurviveProb(24, 1) - 1 / 25) < 1e-12);
+ok("mines: clearing every safe tile has probability 1/C(25,m) (m=3 -> 1/2300)", Math.abs(minesSurviveProb(3, MINES_TILES - 3) - 1 / 2300) < 1e-12);
+ok("mines: multiplier 85% RTP, 1 mine, 1 pick = 0.88x", minesMultiplier(85, 1, 1) === 0.88);
+ok("mines: multiplier 85% RTP, 24 mines, 1 pick = 21.25x", minesMultiplier(85, 24, 1) === 21.25);
+{
+  let finite = true, climbs = true, fair = true, grows = true;
+  for (const rtp of [50, 85, 100]) {
+    for (let m = 1; m < MINES_TILES; m++) {
+      let prev = 0;
+      for (let k = 1; k <= MINES_TILES - m; k++) {
+        const x = minesMultiplier(rtp, m, k);
+        const p = minesSurviveProb(m, k);
+        if (!Number.isFinite(x) || x <= 0) finite = false;
+        if (x < prev) climbs = false;                              // more safe picks never pays less
+        if (x * p > rtp / 100 + 1e-9 || x * p < rtp / 100 - 0.01 * p - 1e-9) fair = false;   // expected return stays within one cent of RTP
+        if (m < MINES_TILES - 1 && k <= MINES_TILES - m - 1 && minesMultiplier(rtp, m + 1, k) < x) grows = false;   // more mines never pays less
+        prev = x;
+      }
+    }
+  }
+  ok("mines: every multiplier is finite and positive (RTP 50/85/100, 1-24 mines, every pick)", finite);
+  ok("mines: multiplier never drops as safe picks increase", climbs);
+  ok("mines: multiplier x survival probability stays within a cent of the RTP", fair);
+  ok("mines: for the same pick number, more mines never pay less", grows);
+}
+{
+  let good = true;
+  for (let m = 1; m < MINES_TILES; m++) {
+    const placed = placeMines(m);
+    if (placed.length !== m || new Set(placed).size !== m || placed.some((t) => !Number.isInteger(t) || t < 0 || t >= MINES_TILES)) good = false;
+  }
+  ok("mines: placeMines returns m distinct tiles inside the board for every mine count", good);
+}
 
 process.exit(fails ? 1 : 0);
