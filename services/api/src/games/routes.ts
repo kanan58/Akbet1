@@ -2,9 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { HttpError, pool, withTx } from "../db.js";
 import * as G from "./play.js";
+import * as M from "./mines.js";
 import * as E from "./engine.js";
-import * as A from "./arcade.js";
-import * as AG from "./arcadePlay.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -24,7 +23,7 @@ gamesRouter.use((req, res, next) => {
   next();
 });
 
-// Unfinished crash / mines / hilo rounds, so the page can continue after a reload.
+// Unfinished crash / mines rounds, so the page can continue after a reload.
 gamesRouter.get("/active", async (req, res) => res.json(await G.activeRounds(uid(req))));
 gamesRouter.get("/history", async (req, res) => {
   const limit = z.coerce.number().int().min(1).max(50).default(20).parse(req.query.limit ?? 20);
@@ -113,76 +112,20 @@ gamesRouter.post("/crash/start", async (req, res) => {
 gamesRouter.post("/crash/status", async (req, res) => res.json(await G.crashStatus(uid(req), roundId.parse(req.body).roundId)));
 gamesRouter.post("/crash/cashout", async (req, res) => res.json(await G.crashCashout(uid(req), roundId.parse(req.body).roundId)));
 
+// Mines: 5x5 grid, 1-24 mines. All logic lives in ./mines.ts (server-authoritative, one DB transaction per call).
 gamesRouter.post("/mines/start", async (req, res) => {
   const b = z.object({ amount, mines: z.number().int().min(1).max(24), idempotencyKey: idem }).parse(req.body);
-  res.json(await G.minesStart(uid(req), b.amount, b.mines, b.idempotencyKey));
+  res.json(await M.minesStart(uid(req), b.amount, b.mines, b.idempotencyKey));
 });
 gamesRouter.post("/mines/pick", async (req, res) => {
   const b = roundId.extend({ tile: z.number().int().min(0).max(24) }).parse(req.body);
-  res.json(await G.minesPick(uid(req), b.roundId, b.tile));
+  res.json(await M.minesPick(uid(req), b.roundId, b.tile));
 });
-gamesRouter.post("/mines/cashout", async (req, res) => res.json(await G.minesCashout(uid(req), roundId.parse(req.body).roundId)));
-
-// ---------------------------------------------------------------------------------------------
-// Arcade games: Limbo, Hi-Lo, Rock Paper Scissors. All randomness, odds and payouts are decided on the server.
-// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps".
-// ---------------------------------------------------------------------------------------------
-
-// Read-only quote data (settings only, no wallet access). Cached like the dice odds.
-async function arcadeInfo(game: string) {
-  const [games, limits] = await Promise.all([
-    cached("games", 30_000, () => pool.query("select game_id, min_bet, max_bet, show_rtp, rtp from game_settings order by game_id")),
-    cached("risk_limits_payout", 30_000, () => pool.query("select key, value from risk_limits where key in ('max_bet','max_payout_per_bet')")),
-  ]);
-  const row = games.rows.find((g: any) => g.game_id === game);
-  if (!row) throw new HttpError(404, "Game not found");
-  const maxPayout = Number(limits.rows.find((x: any) => x.key === "max_payout_per_bet")?.value);
-  return { rtp: Number(row.rtp), maxPayout: Number.isFinite(maxPayout) && maxPayout > 0 ? maxPayout : undefined };
-}
-
-// Limbo: target 1.10x - 100x. The server rolls a multiplier; the bet wins if the roll is >= the target and pays the target.
-const limboTarget = z.number().min(A.LIMBO_MIN).max(A.LIMBO_MAX).multipleOf(0.01);
-gamesRouter.get("/limbo/quote", async (req, res) => {
-  const q = z.object({ target: z.coerce.number().min(A.LIMBO_MIN).max(A.LIMBO_MAX).multipleOf(0.01) }).parse(req.query);
-  const { rtp, maxPayout } = await arcadeInfo("limbo");
-  res.set("Cache-Control", "private, max-age=30");
-  res.json({ multiplier: q.target, chance: A.limboChance(rtp, q.target), ...(maxPayout !== undefined ? { maxPayout } : {}) });
-});
-gamesRouter.post("/limbo", async (req, res) => {
-  const b = z.object({ amount, target: limboTarget, idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.playLimbo(uid(req), b.amount, b.target, b.idempotencyKey));
-});
-
-// Rock Paper Scissors: win pays the win multiplier (1.90x at the default setting), a tie returns the stake (push), a loss pays 0.
-gamesRouter.get("/rps/odds", async (_req, res) => {
-  const { rtp, maxPayout } = await arcadeInfo("rps");
-  res.set("Cache-Control", "private, max-age=30");
-  res.json({ winMultiplier: A.rpsWinMultiplier(rtp), tieMultiplier: 1, lossMultiplier: 0, ...(maxPayout !== undefined ? { maxPayout } : {}) });
-});
-gamesRouter.post("/rps", async (req, res) => {
-  const b = z.object({ amount, pick: z.enum(A.RPS_PICKS), idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.playRps(uid(req), b.amount, b.pick, b.idempotencyKey));
-});
-
-// Hi-Lo: start deals the first card. guess = higher | lower | equal | skip. cashout settles at the current multiplier.
-// An unfinished round shows up in GET /games/active so the page can continue after a reload.
-gamesRouter.post("/hilo/start", async (req, res) => {
-  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.hiloStart(uid(req), b.amount, b.idempotencyKey));
-});
-gamesRouter.post("/hilo/guess", async (req, res) => {
-  const b = roundId.extend({ action: z.enum(["higher", "lower", "equal", "skip"]), idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.hiloGuess(uid(req), b.roundId, b.action, b.idempotencyKey));
-});
-gamesRouter.post("/hilo/cashout", async (req, res) => {
-  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.hiloCashout(uid(req), b.roundId, b.idempotencyKey));
-});
-
-// Re-derives a finished mines / limbo / hilo / rps round from its revealed seed and checks the HMAC proof.
-gamesRouter.get("/verify/:roundId", async (req, res) => {
-  const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
-  res.json(await AG.verifyArcadeRound(uid(req), id));
+gamesRouter.post("/mines/cashout", async (req, res) => res.json(await M.minesCashout(uid(req), roundId.parse(req.body).roundId)));
+// Fairness check for a finished round: recomputes the mine layout from the revealed seed. Owner only.
+gamesRouter.get("/mines/verify/:roundId", async (req, res) => {
+  const id = z.string().uuid().parse(req.params.roundId);
+  res.json(await M.minesVerify(uid(req), id));
 });
 
 // Super admin: change a game's settings. Every change is logged with a reason.

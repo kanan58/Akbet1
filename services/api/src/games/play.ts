@@ -4,9 +4,119 @@ import { withTx, pool, HttpError } from "../db.js";
 import * as E from "./engine.js";
 import { assertCanPlay } from "../rg/rg.js";
 
-import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, lockOpenRound, finish, lockWallet } from "./core.js";
-import { hiloResume, hiloExpire } from "./arcadePlay.js";
-import { minesLayout } from "./arcade.js";
+const money = (n: number) => Math.floor(n * 100 + 1e-9) / 100;
+
+export const tx = <T>(fn: (c: PoolClient) => Promise<T>): Promise<T> =>
+  withTx(fn, { duplicateMessage: "Finish your open round first" });
+
+export async function settings(c: PoolClient, game: string) {
+  const s = await c.query("select rtp, min_bet, max_bet from game_settings where game_id = $1", [game]);
+  if (!s.rowCount) throw new HttpError(404, "Game not found");
+  const r = await c.query("select key, value from risk_limits where key in ('max_bet','max_payout_per_bet')");
+  const lim: Record<string, number> = Object.fromEntries(r.rows.map((x) => [x.key, Number(x.value)]));
+  return {
+    rtp: Number(s.rows[0].rtp),
+    minBet: Number(s.rows[0].min_bet),
+    maxBet: Math.min(Number(s.rows[0].max_bet), lim.max_bet),
+    maxPayout: lim.max_payout_per_bet,
+  };
+}
+
+export function checkBet(amount: number, s: { minBet: number; maxBet: number }) {
+  if (amount < s.minBet || amount > s.maxBet)
+    throw new HttpError(400, `Bet must be between ${s.minBet} and ${s.maxBet}`);
+}
+
+export async function debit(c: PoolClient, userId: string, amount: number, roundId: string) {
+  const w = await c.query("select balance from wallets where user_id = $1 for update", [userId]);
+  if (!w.rowCount || Number(w.rows[0].balance) < amount) throw new HttpError(402, "Not enough coins");
+  await c.query(
+    `update wallets
+     set balance = balance - $2,
+         bonus_wagering_remaining = case
+           when balance - $2 <= 0 then 0
+           else greatest(0, bonus_wagering_remaining - $2)
+         end,
+         bonus_balance = case
+           when balance - $2 <= 0 or bonus_wagering_remaining - $2 <= 0 then 0
+           else least(bonus_balance, balance - $2)
+         end
+     where user_id = $1`,
+    [userId, amount],
+  );
+  await c.query(
+    `insert into ledger(from_user, to_user, amount, type, ref_id, idempotency_key, created_by)
+     values ($1, null, $2, 'bet', $3, $4, $1)`, [userId, amount, roundId, "bet:" + roundId]);
+}
+
+async function credit(c: PoolClient, userId: string, amount: number, roundId: string) {
+  if (amount <= 0) return;
+  await c.query("update wallets set balance = balance + $2 where user_id = $1", [userId, amount]);
+  await c.query(
+    `insert into ledger(from_user, to_user, amount, type, ref_id, idempotency_key, created_by)
+     values (null, $1, $2, 'win', $3, $4, $1)`, [userId, amount, roundId, "win:" + roundId]);
+}
+
+// A voided round (player never played) gives the stake back as a 'refund', which does NOT count as wagered turnover.
+async function refundVoidedBet(c: PoolClient, userId: string, amount: number, roundId: string) {
+  if (amount <= 0) return;
+  await c.query("update wallets set balance = balance + $2 where user_id = $1", [userId, amount]);
+  await c.query(
+    `insert into ledger(from_user, to_user, amount, type, ref_id, idempotency_key, created_by)
+     values (null, $1, $2, 'refund', $3, $4, $1)`, [userId, amount, roundId, "void:" + roundId]);
+}
+
+export const balanceOf = async (c: PoolClient, userId: string) =>
+  (await c.query("select balance from wallets where user_id = $1", [userId])).rows[0].balance as string;
+
+async function findIdempotent(c: PoolClient, userId: string, key?: string) {
+  if (!key) return null;
+  const q = await c.query(
+    "select id, game_id, bet, payout, multiplier, status, result, round_proof, response_payload, state from game_rounds where user_id = $1 and idempotency_key = $2 for update",
+    [userId, key],
+  );
+  return q.rowCount ? q.rows[0] : null;
+}
+
+async function lockOpenRound(c: PoolClient, userId: string, roundId: string, game: string) {
+  const q = await c.query(
+    "select * from game_rounds where id = $1 and user_id = $2 and game_id = $3 for update",
+    [roundId, userId, game]);
+  if (!q.rowCount) throw new HttpError(404, "Round not found");
+  if (q.rows[0].status !== "open") throw new HttpError(400, "Round already finished");
+  return q.rows[0];
+}
+
+export async function finish(
+  c: PoolClient,
+  round: any,
+  status: E.RoundStatus,
+  payout: number,
+  multiplier: number,
+  state: any,
+  result: any,
+  proof?: E.RoundProof,
+  responsePayload?: any,
+) {
+  await c.query(
+    `update game_rounds
+     set status = $2, payout = $3, multiplier = $4, state = $5, result = $6,
+         round_proof = coalesce($7::jsonb, round_proof),
+         response_payload = coalesce($8::jsonb, response_payload),
+         settled_at = now()
+     where id = $1`,
+    [
+      round.id,
+      status,
+      payout,
+      multiplier,
+      state,
+      result,
+      proof ? JSON.stringify(proof) : null,
+      responsePayload ? JSON.stringify(responsePayload) : null,
+    ],
+  );
+}
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
 // The stored result of an earlier spin that used the same idempotency key (never charges again).
@@ -235,6 +345,9 @@ export async function crashCashout(userId: string, roundId: string) {
 }
 
 // ---------------- mines ----------------
+// NOTE: the live Mines routes now use ./mines.ts (seed-derived layout, retry-safe pick/cash-out, verify endpoint).
+// minesStart / minesPick / minesCashout below are the previous implementation, kept unchanged so nothing else breaks.
+// minesCashoutIn is shared: mines.ts and expireStaleRounds both settle through it.
 export async function minesStart(userId: string, amount: number, mines: number, idempotencyKey?: string) {
   return tx(async (c) => {
     const existing = await findIdempotent(c, userId, idempotencyKey);
@@ -251,8 +364,7 @@ export async function minesStart(userId: string, amount: number, mines: number, 
     const roundId = randomUUID();
     await debit(c, userId, amount, roundId);
     const { seed, seedHash } = E.createRoundSeed();
-    // derived: the layout comes from the committed seed, so GET /games/verify/:roundId can recompute it.
-    const state = { mines: minesLayout(seed, roundId, mines), picks: [] as number[], m: mines, seed, seedHash, derived: true };
+    const state = { mines: E.placeMines(mines), picks: [] as number[], m: mines, seed, seedHash };
     const bal = await balanceOf(c, userId);
     const payload = {
       roundId,
@@ -274,7 +386,7 @@ export async function minesStart(userId: string, amount: number, mines: number, 
   });
 }
 
-async function minesCashoutIn(c: PoolClient, userId: string, r: any, safeCleared = false) {
+export async function minesCashoutIn(c: PoolClient, userId: string, r: any, safeCleared = false) {
   const s = await settings(c, "mines");
   const k = r.state.picks.length;
   const mult = E.minesMultiplier(Number(r.rtp_used), r.state.m, k);
@@ -282,7 +394,7 @@ async function minesCashoutIn(c: PoolClient, userId: string, r: any, safeCleared
   const payout = Math.min(money(bet * mult), s.maxPayout);
   await credit(c, userId, payout, r.id);
   const status = E.roundStatus(payout, bet);
-  const result = { mines: r.state.mines, picks: r.state.picks };
+  const result = { mines: r.state.mines, picks: r.state.picks, mineCount: r.state.m };
   const proof = r.state.seed ? E.signRoundProof(r.state.seed, r.id, "mines", result, Number(r.rtp_used)) : undefined;
   const payload = {
     ...(safeCleared ? { safe: true } : {}),
@@ -381,8 +493,6 @@ export async function activeRounds(userId: string) {
         multiplier: k ? E.minesMultiplier(rtp, r.state.m, k) : 0,
         next: E.minesMultiplier(rtp, r.state.m, k + 1),
       });
-    } else if (r.game_id === "hilo") {
-      out.push(hiloResume(r));
     }
   }
   return out;
@@ -413,15 +523,14 @@ export async function recentHistory(userId: string, limit = 20) {
 }
 
 /**
- * Closes rounds a player walked away from. Only Mines, Crash and Hi-Lo can stay open (other games settle at once).
+ * Closes rounds a player walked away from. Only Mines and Crash can stay open (other games settle at once).
  *  - Crash:  the crash point passed long ago, so the round is lost (same rule used when a new round is started).
  *  - Mines with at least one safe pick: cashed out at the multiplier reached so far.
  *  - Mines with no picks: the bet is refunded (as a 'refund', not counted as wagered), because the player never actually played.
- *  - Hi-Lo: cashed out at the multiplier reached, or refunded the same way if no guess was ever won.
  * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
  */
 export async function expireStaleRounds(hours = 24, batch = 200) {
-  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0 };
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0 };
   const stale = await pool.query(
     `select id from game_rounds
      where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
@@ -430,10 +539,6 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
   );
   for (const row of stale.rows) {
     await withTx(async (c) => {
-      // Lock order is wallet -> round everywhere (Hi-Lo, Limbo, RPS). Take the wallet first, then skip the round if a player action holds it.
-      const owner = await c.query("select user_id from game_rounds where id = $1 and status = 'open'", [row.id]);
-      if (!owner.rowCount) return;
-      await lockWallet(c, owner.rows[0].user_id);
       const q = await c.query("select * from game_rounds where id = $1 and status = 'open' for update skip locked", [row.id]);
       if (!q.rowCount) return;
       const r = q.rows[0];
@@ -454,9 +559,6 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
           await finish(c, r, "push", bet, 1, r.state, result, proof);
           out.minesRefunded++;
         }
-      } else if (r.game_id === "hilo") {
-        if ((await hiloExpire(c, r)) === "cashedOut") out.hiloCashedOut++;
-        else out.hiloRefunded++;
       } else {
         return;
       }
