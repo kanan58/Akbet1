@@ -10,7 +10,7 @@ import { parseOrigins } from "./cors.js";
 import { ensureFirebaseAdmin } from "./firebaseAdmin.js";
 import { authenticate, requireRole, subAdminReadOnly, errorHandler } from "./auth/rbac.js";
 import { authPublicRouter } from "./auth/authPublic.js";
-import { telegramWebhookRouter } from "./auth/telegramWebhook.js";
+import { telegramWebhookRouter, ensureTelegramWebhook } from "./auth/telegramWebhook.js";
 import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
 import { adminRouter } from "./routes/admin.js";
@@ -103,7 +103,7 @@ app.use((req, res, next) => {
 
 // Telegram bot webhook: protected by TELEGRAM_WEBHOOK_SECRET. Before the per-IP limiter (all updates come from Telegram's
 // few IPs), before App Check and before authenticate (Telegram sends neither).
-app.use("/telegram/webhook", telegramWebhookRouter);
+app.use("/telegram", telegramWebhookRouter);
 
 const STAGING_NO_LIMITS = process.env.DISABLE_RATE_LIMITS === "true";   // load tests on a STAGING copy only. never in production
 app.use(rateLimit({ windowMs: 60_000, limit: 200, skip: () => STAGING_NO_LIMITS }));   // per IP
@@ -221,6 +221,7 @@ app.use(errorHandler);
 const port = Number(process.env.PORT) || 8080;
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(JSON.stringify({ severity: "INFO", message: `AKbet API listening on 0.0.0.0:${port}` }));
+  void ensureTelegramWebhook();   // registers the Telegram webhook with this server's public address on every start
 });
 
 // Close rounds a player abandoned (Mines/Crash). Set ROUND_EXPIRY_HOURS=0 to switch this off.
