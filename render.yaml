@@ -56,3 +56,21 @@ services:
         sync: false
       - key: JOB_SECRET
         sync: false
+      # --- OTP sign-up / password reset ---
+      # Long random string (openssl rand -hex 32). Required in production; changing it invalidates codes in flight.
+      - key: OTP_PEPPER
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      # Same value you pass to Telegram setWebhook as secret_token (A-Z a-z 0-9 _ -). The webhook refuses calls without it.
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      # Email codes through Resend. EMAIL_FROM must be on a domain verified in Resend.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: PHONE_LOGIN_EMAIL_DOMAIN
+        value: phone.akbet.invalid

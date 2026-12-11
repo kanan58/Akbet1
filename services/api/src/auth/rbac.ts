@@ -5,13 +5,14 @@ import { pool, HttpError } from '../lib/db.js';
 import { isDbUnavailable, withDbRetry } from '../db.js';
 import { ensureFirebaseAdmin, hasFirebaseCredentials } from '../firebaseAdmin.js';
 import { gate } from '../authGate.js';
+import { isPhoneLoginEmail } from './identity.js';
 
 ensureFirebaseAdmin();
 
 export type Role = 'customer' | 'agent' | 'sub_admin' | 'super_admin';
 export interface AuthUser {
   id: string;
-  email: string;
+  email: string;             // '' for phone-only accounts (they have no email on file)
   role: Role;
   uid: string;
   phone?: string | null;
@@ -57,6 +58,8 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     const email = (decoded.email || '').trim().toLowerCase();
     if (!email) throw new HttpError(401, 'Token has no email', 'EMAIL_REQUIRED');
+    // Phone-only accounts sign in with a private placeholder email (identity.ts). It must never be written to users.email.
+    const phoneOnly = isPhoneLoginEmail(email);
 
     const verified = decoded.email_verified === true;
 
@@ -66,21 +69,27 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     }
 
     // Link a pre-existing account by email ONLY when Firebase says the email is verified.
-    if (verified) {
+    if (verified && !phoneOnly) {
       await withDbRetry(() => pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]));
     }
 
-    const { rows } = await withDbRetry(() => pool.query(
-      `INSERT INTO users (email, firebase_uid, role)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (firebase_uid) WHERE firebase_uid IS NOT NULL
-       DO UPDATE SET email = EXCLUDED.email
-       RETURNING id, email, role, disabled, status, phone`,
-      [email, decoded.uid, isSuperEmail ? 'super_admin' : 'customer']))
-      .catch((e: any) => {
-        if (e?.code === '23505') throw new HttpError(403, 'Verify your email address to continue', 'EMAIL_NOT_VERIFIED');
-        throw e;
-      });
+    // Phone-only accounts are created only by /auth/register/verify: look the row up, never insert or update it here,
+    // so the placeholder login email cannot overwrite users.email (NULL) or create a stray account.
+    const { rows } = phoneOnly
+      ? await withDbRetry(() => pool.query(
+          `SELECT id, email, role, disabled, status, phone FROM users WHERE firebase_uid = $1`, [decoded.uid]))
+      : await withDbRetry(() => pool.query(
+          `INSERT INTO users (email, firebase_uid, role)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (firebase_uid) WHERE firebase_uid IS NOT NULL
+           DO UPDATE SET email = EXCLUDED.email
+           RETURNING id, email, role, disabled, status, phone`,
+          [email, decoded.uid, isSuperEmail ? 'super_admin' : 'customer']))
+          .catch((e: any) => {
+            if (e?.code === '23505') throw new HttpError(403, 'Verify your email address to continue', 'EMAIL_NOT_VERIFIED');
+            throw e;
+          });
+    if (!rows[0]) throw new HttpError(401, 'Account not found. Please sign up again.', 'ACCOUNT_NOT_FOUND');
 
     const u = rows[0];
     if (u.disabled || (u.status && u.status !== 'active')) {
@@ -123,7 +132,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     req.user = {
       id: u.id,
-      email,
+      email: phoneOnly ? (u.email ?? '') : email,
       role: u.role,
       uid: decoded.uid,
       phone: u.phone ?? null,
