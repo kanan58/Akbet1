@@ -6,6 +6,7 @@ import { api, API_CONFIGURED } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
 import { diceSummary } from "./diceInfo";
 import BetChips from "../BetChips";
+import VerifyRound, { canVerify } from "./VerifyRound";
 import {
   AmountPresets,
   Badge,
@@ -102,6 +103,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const loadHistory = () => api("/games/history?limit=10").then(setHistory).catch(() => {});
 
   const applyRound = (r: any) => {
+    if (typeof r.bet === "number" && r.bet > 0) setAmount(r.bet); // resume with the stake the round was started with
     if (r.game === "mines") {
       setMinesInfo({ multiplier: r.multiplier, next: r.next });
       setOpened(r.picks);
@@ -453,6 +455,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             busy={busy}
             disabled={off}
             lang={lang}
+            lastOut={out}
             onStart={startMines}
             onCashout={cashMines}
             onPick={pickTile}
@@ -479,6 +482,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             {out.status && out.status !== "open" && <Badge s={out.status} />}
           </div>
           {detail(out) && <p className="muted">{detail(out)}</p>}
+          {canVerify(out.game) && out.roundId && out.status && out.status !== "open" && <VerifyRound key={out.roundId} roundId={out.roundId} lang={lang} />}
           {(out.proof || out.seedHash) && (
             <details style={{ marginTop: 6 }}>
               <summary className="muted">{l.details}</summary>
@@ -510,6 +514,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             </div>
             <div style={{ textAlign: "right" }}>
               <div className="tabular">{fmt(r.bet)} → <b className={r.status === "won" ? "ok" : r.status === "push" ? "" : "muted"}>{fmt(r.payout)}</b></div>
+              {canVerify(r.game) && r.roundId && <VerifyRound roundId={r.roundId} lang={lang} />}
               {r.proof?.seedHash && (
                 <details style={{ fontSize: 11 }}>
                   <summary className="muted">{t("verifyRound")}</summary>
