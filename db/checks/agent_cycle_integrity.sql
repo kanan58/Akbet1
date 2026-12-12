@@ -32,4 +32,34 @@ union all
 select i.agent_id, 'increment agent_id differs from its cycle agent_id'
 from agent_coin_increments i
 join agent_coin_cycles c on c.id = i.cycle_id
-where c.agent_id <> i.agent_id;
+where c.agent_id <> i.agent_id
+
+union all
+-- 6. an increment that has no history event (the engine writes both in one transaction)
+select i.agent_id, 'increment has no increment event in agent_coin_cycle_events'
+from agent_coin_increments i
+where not exists (
+  select 1 from agent_coin_cycle_events e
+  where e.event_type = 'increment' and e.idempotency_key = 'dep:' || i.deposit_source || ':' || i.deposit_id::text
+)
+
+union all
+-- 7. a locked cycle with no lock_50k event
+select c.agent_id, 'locked cycle has no lock_50k event'
+from agent_coin_cycles c
+where c.status = 'locked'
+  and not exists (select 1 from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'lock_50k')
+
+union all
+-- 8. a settled cycle with no settle event
+select c.agent_id, 'settled cycle has no settle event'
+from agent_coin_cycles c
+where c.status = 'settled'
+  and not exists (select 1 from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'settle')
+
+union all
+-- 9. the sum of a cycle's increment events differs from the sum of its increments
+select c.agent_id, 'increment events do not add up to the cycle increments'
+from agent_coin_cycles c
+where coalesce((select sum(increment_amount) from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'increment'), 0)
+   <> coalesce((select sum(increment_amount) from agent_coin_increments i where i.cycle_id = c.id), 0);

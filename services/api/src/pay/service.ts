@@ -5,6 +5,7 @@ import { assertCanPlay, assertDepositAllowed } from "../rg/rg.js";
 import { pool, withDbRetry, withTx, HttpError } from "../db.js";
 import { ensureFirebaseAdmin } from "../firebaseAdmin.js";
 import { logAdminAudit } from "../audit.js";
+import { agentCycleLockedError, applyDepositIncrementInTx, assertAgentCycleOpenInTx, isAgentCycleLocked } from "../agentCycle/cycle.js";
 import { getAppEnv, isSimulationMode } from "../mode.js";
 import {
   getAutoReleaseMaxEtb,
@@ -84,6 +85,8 @@ export async function releaseDepositCoinsInTx(
     autoVerified?: boolean;
   },
 ) {
+  // 50,000-coin cycle: lock the agent's cycle row first and refuse (409) if the agent is locked. Nothing is moved yet.
+  await assertAgentCycleOpenInTx(c, d.agent_id);
   const cust = await c.query("select status, wallet_locked from users where id = $1 for update", [d.customer_id]);
   if (!cust.rowCount || cust.rows[0].status !== "active") {
     throw new HttpError(403, "Customer account is not active");
@@ -102,6 +105,15 @@ export async function releaseDepositCoinsInTx(
   await addToWallet(c, d.agent_id, -amount);
   await addToWallet(c, d.customer_id, amount);
   await ledger(c, { from: d.agent_id, to: d.customer_id, amount, type: "deposit", ref: d.id, key: "dep:" + d.id, by: opts.actorId });
+  // 5% coin increment toward the agent's 50,000-coin cycle, in this same transaction (increment, 40k alert, 50k lock, history log)
+  const cycle = await applyDepositIncrementInTx(c, {
+    agentId: d.agent_id,
+    customerId: d.customer_id,
+    source: "deposit_requests",
+    depositId: d.id,
+    depositAmount: d.amount,
+    actorId: opts.actorId,
+  });
   await c.query(
     `update deposit_requests
      set status = 'approved',
@@ -134,9 +146,26 @@ export async function releaseDepositCoinsInTx(
       verificationStatus: opts.verificationStatus,
       agentBalance: agentBal - amount,
       customerBalance: custBal + amount,
+      cycleNo: cycle.cycleNo,
+      cycleIncrement: cycle.incrementAmount,
+      cycleAccumulated: cycle.cycleAfter,
     },
   });
-  return { status: "approved" as const, agentBalance: agentBal - amount, customerBalance: custBal + amount };
+  return {
+    status: "approved" as const,
+    agentBalance: agentBal - amount,
+    customerBalance: custBal + amount,
+    cycle: {
+      cycleNo: cycle.cycleNo,
+      incrementAmount: cycle.incrementAmount,
+      cycleAccumulated: cycle.cycleAfter,
+      remainingTo50k: cycle.remainingTo50k,
+      alert40kTriggered: cycle.alert40kTriggered,
+      alert40kJustTriggered: cycle.alert40kJustTriggered,
+      isLocked50k: cycle.isLocked50k,
+      lockedJustNow: cycle.lockedJustNow,
+    },
+  };
 }
 
 async function tryAutoReleaseDepositInTx(c: PoolClient, depositId: string) {
@@ -175,6 +204,19 @@ async function tryAutoReleaseDepositInTx(c: PoolClient, depositId: string) {
       [d.id],
     );
     return { matched: true, autoReleased: false, verificationStatus: "SMS_MATCHED_OVER_CAP" };
+  }
+
+  // a locked agent (50,000-coin cycle) never auto-releases: the deposit stays pending until a Super Admin settles the cycle
+  if (await isAgentCycleLocked(c, d.agent_id)) {
+    await c.query(
+      `update deposit_requests
+       set verification_method = 'auto_sms',
+           verification_status = 'SMS_MATCHED',
+           auto_verified_at = now()
+       where id = $1`,
+      [d.id],
+    );
+    return { matched: true, autoReleased: false, verificationStatus: "SMS_MATCHED" };
   }
 
   const w = await lockWallets(c, [d.agent_id]);
@@ -293,6 +335,7 @@ async function createDepositCore(
       throw new HttpError(400, `Deposit must be between ${lim.min_deposit} and ${lim.max_deposit}`);
     const agent = await c.query("select 1 from users where id = $1 and role = 'agent' and status = 'active'", [b.agentId]);
     if (!agent.rowCount) throw new HttpError(404, "Agent not available");
+    if (await isAgentCycleLocked(c, b.agentId)) throw agentCycleLockedError();
     const pend = await c.query("select count(*)::int n from deposit_requests where customer_id = $1 and status = 'pending'", [user.id]);
     if (pend.rows[0].n >= 3) throw new HttpError(429, "Too many pending deposits. Wait for your agent.");
   });
@@ -361,6 +404,7 @@ async function createDepositCore(
       throw new HttpError(400, `Deposit must be between ${lim.min_deposit} and ${lim.max_deposit}`);
     const agent = await c.query("select 1 from users where id = $1 and role = 'agent' and status = 'active'", [b.agentId]);
     if (!agent.rowCount) throw new HttpError(404, "Agent not available");
+    if (await isAgentCycleLocked(c, b.agentId)) throw agentCycleLockedError();
     const pend = await c.query("select count(*)::int n from deposit_requests where customer_id = $1 and status = 'pending'", [user.id]);
     if (pend.rows[0].n >= 3) throw new HttpError(429, "Too many pending deposits. Wait for your agent.");
 

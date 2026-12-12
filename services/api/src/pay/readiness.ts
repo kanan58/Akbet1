@@ -1,4 +1,5 @@
 import { pool } from "../db.js";
+import { emptyCycleState, getAgentCycleStatesMap } from "../agentCycle/cycle.js";
 import { getAutoReleaseMaxEtb } from "./sms.js";
 import { isVerifierEnabled } from "./verifier.js";
 import { METHOD_KINDS, accountLast4, normalizeMethodKind } from "./methods.js";
@@ -107,7 +108,7 @@ export async function getAgentToday(agentId: string) {
 
 // Super admin payload: every agent with float, pending load, accounts and readiness.
 export async function getAgentsOverview() {
-  const [readiness, pend, meth] = await Promise.all([
+  const [readiness, pend, meth, cycles] = await Promise.all([
     getAgentReadiness(),
     pool.query(
       `select u.id,
@@ -116,6 +117,7 @@ export async function getAgentsOverview() {
          from users u where u.role = 'agent'`,
     ),
     pool.query("select id, agent_id, kind, account_name, account_number, active from agent_methods order by id"),
+    getAgentCycleStatesMap(pool),
   ]);
 
   const pendBy = new Map<string, { d: number; w: number }>(
@@ -153,6 +155,7 @@ export async function getAgentsOverview() {
       ready_for_auto_verify: r.level !== "blocked" && r.verifierEnabled,
       warnings: r.issues.map((i) => i.message),
       issues: r.issues,
+      cycle: cycles.get(r.agentId) ?? emptyCycleState(r.agentId),
     };
   });
 
@@ -166,6 +169,8 @@ export async function getAgentsOverview() {
       pending_deposits_amount: agents.reduce((s, a) => s + a.pending_deposits_amount, 0),
       pending_withdrawals_amount: agents.reduce((s, a) => s + a.pending_withdrawals_amount, 0),
       verifier_enabled: isVerifierEnabled(),
+      agents_alert_40k: agents.filter((a) => a.cycle.alert40kTriggered && !a.cycle.isLocked50k).length,
+      agents_locked_50k: agents.filter((a) => a.cycle.isLocked50k).length,
     },
     agents,
   };
