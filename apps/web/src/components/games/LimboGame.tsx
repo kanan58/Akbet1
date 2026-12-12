@@ -1,8 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/firebase";
 import type { GameProps } from "./types";
+import { SfxToggle, useSfx } from "./sfx";
 import "./arcade.css";
+import "./batch1.css";
 
 const TEXT = {
   en: { target: "Target multiplier", chance: "Win chance", payout: "Payout on win", roll: "Rolled", play: "Roll", win: "Win if the roll is at least the target" },
@@ -13,6 +15,7 @@ const clampTarget = (v: number) => Math.min(100, Math.max(1.1, Math.round(v * 10
 
 export default function LimboGame({ amount, busy, disabled, lang, lastOut, runBet }: GameProps) {
   const s = TEXT[lang];
+  const { muted, toggle, play } = useSfx();
   const [text, setText] = useState("2.00");
   const [quote, setQuote] = useState<{ chance: number; maxPayout?: number } | null>(null);
   const num = Number(text);
@@ -29,10 +32,16 @@ export default function LimboGame({ amount, busy, disabled, lang, lastOut, runBe
   }, [target, valid]);
 
   const last = lastOut?.game === "limbo" ? lastOut : null;
+
+  // Sounds: a tap when the roll starts, then win or lose when the server answers.
+  const wasBusy = useRef(false);
+  useEffect(() => { if (busy && !wasBusy.current) play("tap"); wasBusy.current = busy; }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (last && !busy) play(last.win ? "win" : "lose"); }, [lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
   const payout = valid ? Math.min(amount * target, quote?.maxPayout ?? Infinity) : 0;
 
   return (
     <div>
+      <div className="b1-head"><span /><SfxToggle muted={muted} onToggle={toggle} lang={lang} /></div>
       <div className="lb-result">
         <div className={"lb-roll" + (busy ? " busy" : last ? (last.win ? " win" : " lose") : "")}>
           {busy ? "…" : last ? `${Number(last.roll).toFixed(2)}x` : "—"}
