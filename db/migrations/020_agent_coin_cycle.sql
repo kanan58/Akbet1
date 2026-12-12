@@ -1,98 +1,45 @@
 -- 020_agent_coin_cycle.sql  (additive and idempotent; safe to re-run)
 -- Part 1 of the agent 50,000-coin cycle: DATABASE STATE ONLY.
--- No existing table, column, row or constraint is changed. No application code depends on this yet.
+-- The cycle tables already exist (migration 017: agent_coin_cycles, agent_coin_increments, agent_coin_cycle_summary).
+-- Progress is NOT stored twice: it is always the sum of the append-only increments, so it cannot drift.
+-- This migration only adds two READ-ONLY views that show the state under the names the application will use.
+-- No table, column, row or constraint is added or changed.
 --
--- One row per agent holds the agent's CURRENT cycle:
---   * how many coins have counted toward the 50,000 target and how many remain
---   * the 5% commission / increment earned in this cycle and over the agent's lifetime
---   * the 40,000-coin warning flag + timestamp
---   * the 50,000-coin lock flag + timestamp
--- What adds coins to a cycle, and how a cycle is reset, is decided by the application code in the next part.
--- Coin amounts are whole coins (bigint), the same unit as agent_wallets.balance and coin_ledger.amount.
--- Note: scripts/migrate.mjs already runs each file inside one transaction, so this file has no BEGIN/COMMIT.
+--   remaining toward 50,000        remaining_coins          = target - sum of increments (never below 0)
+--   cumulative 5% increment total  cycle_total_coins        = sum of increments in the cycle
+--                                  lifetime_increment_coins = sum over all of the agent's cycles
+--   40,000 warning flag + time     warning_flag, warning_flagged_at   (alert_on, alert_at)
+--   50,000 lock flag + time        lock_flag, locked_at               (status = 'locked', locked_at)
 
-CREATE TABLE IF NOT EXISTS agent_coin_cycles (
-  agent_id                  uuid PRIMARY KEY REFERENCES users(id),
+-- the agent's CURRENT cycle (open or locked); at most one row per agent
+CREATE OR REPLACE VIEW agent_coin_cycle_current AS
+SELECT s.agent_id,
+       s.cycle_id,
+       s.cycle_no,
+       s.status,
+       s.target                AS target_coins,
+       s.alert_threshold       AS warning_at_coins,
+       s.total_increment       AS cycle_total_coins,
+       s.left_to_fill          AS remaining_coins,
+       s.overflow              AS overflow_coins,
+       s.increment_count,
+       s.alert_on              AS warning_flag,
+       s.alert_at              AS warning_flagged_at,
+       (s.status = 'locked')   AS lock_flag,
+       s.locked_at
+FROM agent_coin_cycle_summary s
+WHERE s.status IN ('open', 'locked');
 
-  -- which cycle the agent is in; goes up by 1 each time a locked cycle is reset
-  cycle_no                  integer     NOT NULL DEFAULT 1,
-  cycle_started_at          timestamptz NOT NULL DEFAULT now(),
+-- cumulative totals per agent across every cycle
+CREATE OR REPLACE VIEW agent_coin_agent_totals AS
+SELECT s.agent_id,
+       count(*)::integer                 AS cycles,
+       sum(s.total_increment)            AS lifetime_increment_coins,
+       sum(s.increment_count)::integer   AS lifetime_increment_count
+FROM agent_coin_cycle_summary s
+GROUP BY s.agent_id;
 
-  -- cycle rules (stored per agent so super admin can change them later without a new migration)
-  target_coins              bigint      NOT NULL DEFAULT 50000,
-  warning_at_coins          bigint      NOT NULL DEFAULT 40000,
-  commission_rate_bps       integer     NOT NULL DEFAULT 500,      -- 500 basis points = 5%
-
-  -- progress toward the target
-  cycle_total_coins         bigint      NOT NULL DEFAULT 0,
-  remaining_coins           bigint      GENERATED ALWAYS AS (GREATEST(target_coins - cycle_total_coins, 0)) STORED,
-
-  -- 5% commission / increment totals
-  cycle_commission_coins    bigint      NOT NULL DEFAULT 0,
-  lifetime_commission_coins bigint      NOT NULL DEFAULT 0,
-
-  -- 40,000-coin warning / alert
-  warning_flag              boolean     NOT NULL DEFAULT false,
-  warning_flagged_at        timestamptz,
-
-  -- 50,000-coin lock
-  lock_flag                 boolean     NOT NULL DEFAULT false,
-  locked_at                 timestamptz,
-
-  created_at                timestamptz NOT NULL DEFAULT now(),
-  updated_at                timestamptz NOT NULL DEFAULT now(),
-
-  CONSTRAINT agent_coin_cycles_cycle_no_chk       CHECK (cycle_no >= 1),
-  CONSTRAINT agent_coin_cycles_target_chk         CHECK (target_coins > 0),
-  CONSTRAINT agent_coin_cycles_warning_at_chk     CHECK (warning_at_coins > 0 AND warning_at_coins <= target_coins),
-  CONSTRAINT agent_coin_cycles_rate_chk           CHECK (commission_rate_bps BETWEEN 0 AND 10000),
-  CONSTRAINT agent_coin_cycles_total_chk          CHECK (cycle_total_coins >= 0),
-  CONSTRAINT agent_coin_cycles_cycle_comm_chk     CHECK (cycle_commission_coins >= 0),
-  CONSTRAINT agent_coin_cycles_lifetime_comm_chk  CHECK (lifetime_commission_coins >= cycle_commission_coins),
-  -- a flag and its timestamp always go together
-  CONSTRAINT agent_coin_cycles_warning_pair_chk   CHECK (warning_flag = (warning_flagged_at IS NOT NULL)),
-  CONSTRAINT agent_coin_cycles_lock_pair_chk      CHECK (lock_flag = (locked_at IS NOT NULL))
-);
-
--- admin screens: "which agents are warned / locked"
-CREATE INDEX IF NOT EXISTS agent_coin_cycles_locked_idx
-  ON agent_coin_cycles (locked_at DESC) WHERE lock_flag;
-CREATE INDEX IF NOT EXISTS agent_coin_cycles_warned_idx
-  ON agent_coin_cycles (warning_flagged_at DESC) WHERE warning_flag AND NOT lock_flag;
-
--- keep updated_at honest on every change
-CREATE OR REPLACE FUNCTION agent_coin_cycles_touch() RETURNS trigger AS $$
-BEGIN
-  NEW.updated_at := now();
-  RETURN NEW;
-END $$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS agent_coin_cycles_touch_trg ON agent_coin_cycles;
-CREATE TRIGGER agent_coin_cycles_touch_trg
-  BEFORE UPDATE ON agent_coin_cycles
-  FOR EACH ROW EXECUTE FUNCTION agent_coin_cycles_touch();
-
--- every agent always has a cycle row: created automatically when a user is added as, or changed to, an agent
-CREATE OR REPLACE FUNCTION agent_coin_cycles_autocreate() RETURNS trigger AS $$
-BEGIN
-  INSERT INTO agent_coin_cycles (agent_id) VALUES (NEW.id) ON CONFLICT (agent_id) DO NOTHING;
-  RETURN NEW;
-END $$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS users_agent_coin_cycle_trg ON users;
-CREATE TRIGGER users_agent_coin_cycle_trg
-  AFTER INSERT OR UPDATE OF role ON users
-  FOR EACH ROW WHEN (NEW.role = 'agent')
-  EXECUTE FUNCTION agent_coin_cycles_autocreate();
-
--- backfill: every existing agent starts a fresh cycle 1 at zero
-INSERT INTO agent_coin_cycles (agent_id)
-  SELECT id FROM users WHERE role = 'agent'
-ON CONFLICT (agent_id) DO NOTHING;
-
--- Rollback, if ever needed (nothing else depends on these yet):
---   DROP TRIGGER IF EXISTS users_agent_coin_cycle_trg ON users;
---   DROP FUNCTION IF EXISTS agent_coin_cycles_autocreate();
---   DROP TABLE IF EXISTS agent_coin_cycles;   -- also drops its updated_at trigger
---   DROP FUNCTION IF EXISTS agent_coin_cycles_touch();
+-- Rollback, if ever needed (nothing depends on these yet):
+--   DROP VIEW IF EXISTS agent_coin_agent_totals;
+--   DROP VIEW IF EXISTS agent_coin_cycle_current;
 --   DELETE FROM schema_migrations WHERE name = '020_agent_coin_cycle.sql';

@@ -1,27 +1,35 @@
 -- Agent coin cycle integrity. Run daily with the other checks in this folder. Must return ZERO rows.
--- (The flag/timestamp pairs and the non-negative totals are enforced by table constraints, so they are not repeated here.)
+-- (Non-negative amounts, "40,000 < 50,000", "locked needs locked_at", "one open-or-locked cycle per agent",
+-- "one increment per deposit" and "increments are append-only" are enforced by constraints and triggers.)
 
--- 1. an agent without a cycle row
-select u.id as agent_id, 'agent has no agent_coin_cycles row' as problem
+-- 1. an agent with no open or locked cycle
+select u.id as agent_id, 'agent has no open or locked cycle' as problem
 from users u
-left join agent_coin_cycles c on c.agent_id = u.id
-where u.role = 'agent' and c.agent_id is null
+where u.role = 'agent'
+  and not exists (select 1 from agent_coin_cycles c where c.agent_id = u.id and c.status in ('open', 'locked'))
 
 union all
--- 2. a cycle row for a user who is not (or no longer) an agent
-select c.agent_id, 'cycle row belongs to a user who is not an agent'
+-- 2. a cycle that belongs to a user who is not (or no longer) an agent
+select c.agent_id, 'cycle belongs to a user who is not an agent'
 from agent_coin_cycles c
 join users u on u.id = c.agent_id
 where u.role <> 'agent'
 
 union all
--- 3. the cycle reached its target but the agent was not locked
-select agent_id, 'cycle_total_coins reached target_coins but lock_flag is false'
-from agent_coin_cycles
-where cycle_total_coins >= target_coins and not lock_flag
+-- 3. the cycle reached its target but is still open (it should be locked)
+select agent_id, 'increments reached target but the cycle is still open'
+from agent_coin_cycle_summary
+where status = 'open' and total_increment >= target
 
 union all
 -- 4. the cycle reached the warning level but no warning was recorded
-select agent_id, 'cycle_total_coins reached warning_at_coins but warning_flag is false'
-from agent_coin_cycles
-where cycle_total_coins >= warning_at_coins and not warning_flag and not lock_flag;
+select agent_id, 'increments reached alert_threshold but alert_on is false'
+from agent_coin_cycle_summary
+where status = 'open' and total_increment >= alert_threshold and not alert_on
+
+union all
+-- 5. an increment booked to a cycle of a different agent
+select i.agent_id, 'increment agent_id differs from its cycle agent_id'
+from agent_coin_increments i
+join agent_coin_cycles c on c.id = i.cycle_id
+where c.agent_id <> i.agent_id;
