@@ -98,6 +98,11 @@ export function useSfx() {
       mutedRef.current = m;
       setMuted(m);
     } catch { /* storage blocked */ }
+    // Phones only allow sound after a tap. Unlock the audio engine on the first tap anywhere, so the first
+    // result sound (which plays after the server answers) is not blocked.
+    const unlock = () => { audio(); };
+    window.addEventListener("pointerdown", unlock, { once: true, passive: true });
+    return () => window.removeEventListener("pointerdown", unlock);
   }, []);
   const toggle = useCallback(() => {
     const m = !mutedRef.current;
