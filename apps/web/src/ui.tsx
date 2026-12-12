@@ -58,7 +58,7 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     reconciliation: "Reconciliation", auditLogs: "Audit logs", search: "Search", cancel: "Cancel",
     save: "Save", approve: "Approve", reject: "Reject", confirm: "Confirm", loading: "Loading...",
     offlineErr: "Connection issue. Tap Refresh to try again.",
-    dice: "Dice", coinflip: "Coinflip", wheel: "Wheel", plinko: "Plinko", crash: "Crash", mines: "Mines",
+    dice: "Dice", coinflip: "Coinflip", wheel: "Wheel", plinko: "Plinko", crash: "Crash", mines: "Mines", limbo: "Limbo", hilo: "Hi-Lo", rps: "Rock Paper Scissors",
     "multi-hot-5": "Multi Hot 5", customer: "Customer", requestCoins: "Request Coins from Agent",
   },
   am: {
@@ -74,7 +74,7 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     reconciliation: "ሂሳብ ማመሳከሪያ", auditLogs: "የኦዲት መዝገብ", search: "ፈልግ", cancel: "ሰርዝ",
     save: "አስቀምጥ", approve: "አጽድቅ", reject: "ውድቅ አድርግ", confirm: "አረጋግጥ", loading: "በመጫን ላይ...",
     offlineErr: "የግንኙነት ችግር ተፈጥሯል። አድስ የሚለውን ይጫኑ።",
-    dice: "ዳይስ", coinflip: "ሳንቲም", wheel: "መንኮራኩር", plinko: "ፕሊንኮ", crash: "ክራሽ", mines: "ፈንጂ",
+    dice: "ዳይስ", coinflip: "ሳንቲም", wheel: "መንኮራኩር", plinko: "ፕሊንኮ", crash: "ክራሽ", mines: "ፈንጂ", limbo: "ሊምቦ", hilo: "ሃይ-ሎ", rps: "ድንጋይ ወረቀት መቀስ",
     "multi-hot-5": "መልቲ ሆት 5", customer: "ደንበኛ", requestCoins: "ከወኪል ሳንቲም ጠይቅ",
   },
 };

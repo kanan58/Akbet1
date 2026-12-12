@@ -1,0 +1,32 @@
+/* Limbo, Hi-Lo and Rock Paper Scissors. Colours come from the app theme variables, so light and dark both work. */
+.lb-result { text-align: center; margin: 4px 0 12px; }
+.lb-roll { font-size: 44px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.lb-roll.win { color: var(--green, #34d399); }
+.lb-roll.lose { color: var(--red, #f87171); }
+.lb-roll.busy { opacity: .45; }
+.lb-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.lb-stat { border: 1px solid var(--line, #2a3342); border-radius: 10px; padding: 8px 10px; }
+.lb-stat small { display: block; opacity: .7; }
+.lb-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+
+.rps-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.rps-btn { font-size: 34px; padding: 14px 0; line-height: 1; }
+.rps-btn small { display: block; font-size: 12px; margin-top: 6px; }
+.rps-duel { display: flex; justify-content: center; align-items: center; gap: 18px; font-size: 54px; margin: 6px 0 12px; }
+.rps-duel small { display: block; font-size: 12px; text-align: center; opacity: .7; }
+.rps-duel .vs { font-size: 16px; opacity: .6; }
+.rps-duel.busy .rps-h { animation: rpsShake .35s infinite; }
+@keyframes rpsShake { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+
+.hl-table { text-align: center; margin: 4px 0 10px; }
+.pcard { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 96px; height: 132px; border-radius: 12px;
+  background: #fff; color: #111; border: 1px solid var(--line, #2a3342); font-weight: 800; font-size: 40px; line-height: 1; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.pcard span { font-size: 34px; margin-top: 4px; }
+.pcard.red { color: #d11a2a; }
+.pcard.sm { width: 38px; height: 52px; font-size: 16px; border-radius: 6px; box-shadow: none; opacity: .85; }
+.pcard.sm span { font-size: 14px; margin-top: 1px; }
+.hl-strip { display: flex; gap: 4px; justify-content: center; margin-bottom: 8px; flex-wrap: wrap; min-height: 52px; }
+.hl-info { display: flex; justify-content: space-between; margin: 8px 0; }
+.hl-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.hl-actions .btn { padding: 10px 4px; }
+.hl-actions .btn small { display: block; font-weight: 400; font-size: 11px; opacity: .85; }

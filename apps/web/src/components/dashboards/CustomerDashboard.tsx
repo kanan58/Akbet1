@@ -25,6 +25,9 @@ const GAMES = [
   ["plinko", "🔵", "tone-cyan"],
   ["crash", "🚀", "tone-emerald"],
   ["mines", "💣", "tone-coral"],
+  ["limbo", "📈", "tone-emerald"],
+  ["hilo", "🃏", "tone-violet"],
+  ["rps", "✊", "tone-gold"],
 ] as const;
 
 const L = {

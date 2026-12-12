@@ -32,6 +32,9 @@ const WheelGame = dynamic(() => import("./WheelGame"), { ssr: false, loading: Ga
 const PlinkoGame = dynamic(() => import("./PlinkoGame"), { ssr: false, loading: GameLoading });
 const CrashGame = dynamic(() => import("./CrashGame"), { ssr: false, loading: GameLoading });
 const MinesGame = dynamic(() => import("./MinesGame"), { ssr: false, loading: GameLoading });
+const LimboGame = dynamic(() => import("./LimboGame"), { ssr: false, loading: GameLoading });
+const HiLoGame = dynamic(() => import("./HiLoGame"), { ssr: false, loading: GameLoading });
+const RpsGame = dynamic(() => import("./RpsGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
 const GAMES = [
@@ -42,6 +45,9 @@ const GAMES = [
   ["plinko", "🔵"],
   ["crash", "🚀"],
   ["mines", "💣"],
+  ["limbo", "📈"],
+  ["hilo", "🃏"],
+  ["rps", "✊"],
 ] as const;
 
 const L: Record<"en" | "am", Record<string, string>> = {
@@ -53,7 +59,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "Cashed out", crashed: "Crashed at", boom: "Boom! You hit a mine", safe: "Safe!", cleared: "All safe tiles found!",
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
-    coinsLabel: "coins", allGames: "All games",
+    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
@@ -63,7 +69,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "ተቀብለዋል", crashed: "የተከሰከሰው በ", boom: "ፈንጂ ነካችሁ!", safe: "ደህና!", cleared: "ሁሉም ደህና ሳጥኖች ተገኝተዋል!",
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
-    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች",
+    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች",
   },
 };
 
@@ -78,6 +84,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [opened, setOpened] = useState<number[]>([]);
   const [mines, setMines] = useState<number[]>([]);
   const [minesInfo, setMinesInfo] = useState<{ multiplier: number; next: number } | null>(null);
+  const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
   const [out, setOut] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -99,6 +106,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setMinesInfo({ multiplier: r.multiplier, next: r.next });
       setOpened(r.picks);
       setMineCount(r.mines);
+      setCrashInfo(null);
+    } else if (r.game === "hilo") {
+      setHilo(r);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
@@ -246,6 +256,33 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     }
   };
 
+  // Hi-Lo: every action returns the new server view. After an error the round is re-read from the server.
+  const finishHilo = (r: any) => {
+    if (r.status === "open") { setHilo(r); setRound(r.roundId); return; }
+    setHilo(null);
+    setRound("");
+    loadHistory();
+  };
+  const syncHilo = () => api("/games/active").then((rounds: any[]) => {
+    const r = rounds.find((x) => x.game === "hilo");
+    if (r) { setHilo(r); setRound(r.roundId); } else { setHilo(null); setRound(""); }
+  }).catch(() => {});
+
+  const startHilo = async () => {
+    if (!validBet()) return;
+    const key = idemKeyRef.current;
+    const r = await run(() => post("/games/hilo/start", { amount, idempotencyKey: key }));
+    if (r?.roundId) { idemKeyRef.current = newKey(); finishHilo(r); } else syncHilo();
+  };
+  const guessHilo = async (action: "higher" | "lower" | "equal" | "skip") => {
+    const r = await run(() => post("/games/hilo/guess", { roundId: round, action, idempotencyKey: newKey() }));
+    if (r?.roundId) finishHilo(r); else syncHilo();
+  };
+  const cashHilo = async () => {
+    const r = await run(() => post("/games/hilo/cashout", { roundId: round, idempotencyKey: newKey() }));
+    if (r?.roundId) finishHilo(r); else syncHilo();
+  };
+
   const choose = (g: string) => {
     if (busy) return;
     setGame(g);
@@ -255,9 +292,10 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setOpened([]);
     setMines([]);
     setMinesInfo(null);
+    setHilo(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
-    if (API_CONFIGURED && (g === "crash" || g === "mines")) {
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -269,6 +307,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
 
   const headline = (o: any): string => {
     if (!o) return "";
+    if (o.game === "hilo" && o.status === "open") return `🃏 ${o.wins} · ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === false) return l.boom;
     if (o.game === "mines" && o.safe === true && o.payout === undefined) return `${l.safe} ${o.picks} ${l.opened}, ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === true) return `${l.cleared} ${fmt(o.payout)} (${o.multiplier}x)`;
@@ -288,6 +327,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "coinflip") return `${l.result}: ${o.result}`;
     if (o.game === "wheel") return `${l.landed} ${o.multiplier}x`;
     if (o.game === "plinko") return `${l.slot} ${Number(o.slot) + 1}: ${o.multiplier}x`;
+    if (o.game === "limbo") return `${l.rolled} ${Number(o.roll).toFixed(2)}x · ${Number(o.target).toFixed(2)}x`;
+    if (o.game === "rps") return `${o.pick} vs ${o.house}`;
+    if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
   };
@@ -384,6 +426,21 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onError={showErr}
           />
         )}
+        {game === "limbo" && <LimboGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "rps" && <RpsGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "hilo" && (
+          <HiLoGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            round={hilo}
+            onStart={startHilo}
+            onGuess={guessHilo}
+            onCashout={cashHilo}
+          />
+        )}
         {game === "mines" && (
           <MinesGame
             amount={amount}
@@ -415,7 +472,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && (
+      {out && game !== "multi-hot-5" && !(out.game === "hilo" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
