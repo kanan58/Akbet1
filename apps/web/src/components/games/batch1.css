@@ -1,0 +1,41 @@
+/* Sound button, SVG icons and board polish for Mines, Limbo, Hi-Lo and Rock Paper Scissors.
+   Pure CSS + inline SVG. Colours come from the app theme variables, so light and dark both work. */
+.b1-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; min-height: 40px; }
+.b1-mute { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line, #2a3342); background: transparent; color: var(--text, #f1f5f9); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex: none; }
+.b1-mute[aria-pressed="true"] { opacity: .55; }
+.b1-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.b1-chip { min-width: 44px; min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line, #2a3342); background: transparent; color: var(--text, #f1f5f9); font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.b1-chip.on { background: var(--accent-gold, #f5b718); color: var(--accent-gold-ink, #1a1300); border-color: transparent; }
+
+/* Mines board */
+.b1-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 12px; }
+.b1-tile { aspect-ratio: 1 / 1; min-height: 48px; padding: 0; border-radius: 10px; border: 1px solid var(--line, #2a3342); background: var(--bg, #090e1c); color: var(--text, #f1f5f9); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .12s ease; }
+.b1-tile:active:not(:disabled) { transform: scale(.94); }
+.b1-tile:disabled { cursor: default; }
+.b1-tile svg { width: 58%; height: 58%; }
+.b1-tile.gem { background: rgba(52, 211, 153, .16); border-color: var(--green, #34d399); color: var(--green, #34d399); animation: b1-pop .22s ease; }
+.b1-tile.bomb { background: rgba(248, 113, 113, .16); border-color: var(--red, #f87171); color: var(--red, #f87171); }
+.b1-tile.bomb.hit { background: var(--red, #f87171); color: #fff; animation: b1-shake .4s ease; }
+@keyframes b1-pop { from { transform: scale(.6); } to { transform: scale(1); } }
+@keyframes b1-shake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+
+/* Rock Paper Scissors icons: they take the size of the surrounding text */
+.rps-ico { width: 1em; height: 1em; display: block; margin: 0 auto; }
+
+/* Rock Paper Scissors buttons: icon on top, label underneath */
+.rps-row .btn { flex-direction: column; gap: 6px; min-width: 0; }
+.rps-row .btn small { margin-top: 0; }
+
+/* Hi-Lo action rows: odds sit under the label and nothing spills past the card on a narrow phone */
+.hl-actions { min-width: 0; }
+.hl-actions .btn { flex-direction: column; gap: 2px; min-width: 0; padding: 8px 2px; }
+.hl-actions .btn small { white-space: nowrap; }
+.hl-bottom .btn { min-width: 0; padding: 8px; text-align: center; line-height: 1.2; white-space: normal; }
+
+/* Hi-Lo card suits */
+.pcard .suit { width: .85em; height: .85em; margin-top: 4px; }
+.pcard.sm .suit { width: .9em; height: .9em; margin-top: 1px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .b1-tile, .b1-tile.gem, .b1-tile.bomb.hit { animation: none; transition: none; }
+}
