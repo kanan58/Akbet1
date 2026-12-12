@@ -2,12 +2,13 @@
 import { useEffect, useRef } from "react";
 import type { GameProps } from "./types";
 import { SfxToggle, useSfx } from "./sfx";
-import "./arcade.css";
+import { floor2, money } from "./zxkit";
 import "./batch1.css";
+import "./zx.css";
 
 const TEXT = {
-  en: { start: "Deal first card", higher: "Higher", lower: "Lower", equal: "Equal", skip: "Skip card", skipsLeft: "skips left", cashout: "Cash out", wins: "Wins", mult: "Multiplier", hint: "Will the next card be higher or lower? Cash out any time after a win." },
-  am: { start: "የመጀመሪያውን ካርድ ስጥ", higher: "ከፍ", lower: "ዝቅ", equal: "እኩል", skip: "ካርድ ዝለል", skipsLeft: "ዝላይ ቀርቷል", cashout: "ገንዘብ ተቀበል", wins: "ድሎች", mult: "ብዜት", hint: "ቀጣዩ ካርድ ከፍ ወይስ ዝቅ? ካሸነፉ በኋላ በማንኛውም ጊዜ መቀበል ይችላሉ።" },
+  en: { start: "Deal first card", higher: "Higher", lower: "Lower", equal: "Equal", skip: "Skip card", skipsLeft: "left", cashout: "CASH OUT", wins: "Wins", mult: "Multiplier", cash: "Cash-out value", hint: "Will the next card be higher or lower? Cash out any time after a win.", lost: "Lost this round", won: "Cashed out", push: "Push, bet returned", next: "Next card is", bet: "Bet" },
+  am: { start: "የመጀመሪያውን ካርድ ስጥ", higher: "ከፍ", lower: "ዝቅ", equal: "እኩል", skip: "ካርድ ዝለል", skipsLeft: "ቀርቷል", cashout: "ገንዘብ ተቀበል", wins: "ድሎች", mult: "ብዜት", cash: "የሚቀበሉት", hint: "ቀጣዩ ካርድ ከፍ ወይስ ዝቅ? ካሸነፉ በኋላ በማንኛውም ጊዜ መቀበል ይችላሉ።", lost: "ዙሩን ተሸንፈዋል", won: "ተቀብለዋል", push: "አቻ፣ ውርርዱ ተመልሷል", next: "ቀጣዩ ካርድ", bet: "ውርርድ" },
 };
 // 0 spades, 1 hearts, 2 diamonds, 3 clubs. Drawn as SVG, so every phone shows the same suit shapes.
 const SUIT_PATH = [
@@ -17,10 +18,22 @@ const SUIT_PATH = [
   "M12 2a4 4 0 00-3.5 6A4.5 4.5 0 1011 15.6V16c0 2-.6 4-2.5 6h7c-1.9-2-2.5-4-2.5-6v-.4A4.5 4.5 0 1015.5 8 4 4 0 0012 2z",
 ];
 const label = (r: number) => (r === 1 ? "A" : r === 11 ? "J" : r === 12 ? "Q" : r === 13 ? "K" : String(r));
+const Suit = ({ suit, cls }: { suit: number; cls?: string }) => (
+  <svg className={cls} viewBox="0 0 24 24" aria-hidden="true"><path d={SUIT_PATH[suit] ?? SUIT_PATH[0]} fill="currentColor" /></svg>
+);
 
-export function PlayingCard({ rank, suit, small }: { rank: number; suit: number; small?: boolean }) {
+/** A playing card in pure CSS and SVG. `small` is the compact version used for the trail. Also used by other screens. */
+export function PlayingCard({ rank, suit, small, flip }: { rank: number; suit: number; small?: boolean; flip?: boolean }) {
   const red = suit === 1 || suit === 2;
-  return <div className={"pcard" + (red ? " red" : "") + (small ? " sm" : "")}>{label(rank)}<svg className="suit" viewBox="0 0 24 24" aria-hidden="true"><path d={SUIT_PATH[suit] ?? SUIT_PATH[0]} fill="currentColor" /></svg></div>;
+  const cls = "zx-card" + (red ? " red" : "") + (small ? " sm" : "") + (flip ? " flip" : "");
+  if (small) return <div className={cls}>{label(rank)}<Suit suit={suit} /></div>;
+  return (
+    <div className={cls} aria-label={`${label(rank)}`}>
+      <span className="zx-cidx">{label(rank)}<Suit suit={suit} /></span>
+      <Suit suit={suit} cls="big" />
+      <span className="zx-cidx br">{label(rank)}<Suit suit={suit} /></span>
+    </div>
+  );
 }
 
 interface HiLoProps extends Omit<GameProps, "runBet"> {
@@ -48,15 +61,30 @@ export default function HiLoGame({ amount, busy, disabled, lang, lastOut, round,
     play(lastOut.status === "lost" ? "lose" : lastOut.status === "push" ? "push" : "win");
   }, [lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const bar = <div className="b1-head"><span className="muted" /><SfxToggle muted={muted} onToggle={toggle} lang={lang} /></div>;
+  const bar = <div className="zx-head"><span className="zx-tag">Hi-Lo</span><SfxToggle muted={muted} onToggle={toggle} lang={lang} /></div>;
+
+  // finished round: show the last card dealt and the result
+  const fin = lastOut?.game === "hilo" && lastOut.status && lastOut.status !== "open" ? lastOut : null;
 
   if (!round) {
+    const fc: any[] = fin?.cards ?? [];
+    const lastCard = fc.length ? fc[fc.length - 1] : null;
     return (
-      <div>
+      <div className="zx">
         {bar}
-        <div className="hl-table"><div className="pcard">?</div></div>
-        <p className="muted" style={{ textAlign: "center" }}>{s.hint}</p>
-        <button className="btn block" disabled={disabled || busy || !(amount > 0)} onClick={onStart}>🃏 {s.start}</button>
+        <div className="zx-panel">
+          {fin && (
+            <div className={"zx-banner " + (fin.status === "lost" ? "lose" : fin.status === "push" ? "push" : "win")} role="status">
+              <span>{fin.status === "lost" ? s.lost : fin.status === "push" ? s.push : s.won}{typeof fin.multiplier === "number" && fin.multiplier > 0 && fin.status !== "lost" && <small>{fin.multiplier}x</small>}</span>
+              <span className="amt">{fin.status === "lost" ? "0.00" : money(Number(fin.payout ?? 0))}</span>
+            </div>
+          )}
+          <div className="zx-felt">
+            {lastCard ? <PlayingCard rank={lastCard.rank} suit={lastCard.suit} /> : <div className="zx-card back"><span>?</span></div>}
+          </div>
+          <p className="zx-note" style={{ textAlign: "center" }}>{s.hint}</p>
+          <button type="button" className="zx-cta start" disabled={disabled || busy || !(amount > 0)} onClick={onStart}>🃏 {s.start}</button>
+        </div>
       </div>
     );
   }
@@ -65,28 +93,48 @@ export default function HiLoGame({ amount, busy, disabled, lang, lastOut, round,
   const prev = cards.slice(0, -1).slice(-7);
   const cur = round.card;
   const opts = round.options ?? {};
-  const cash = Math.floor(round.bet * round.multiplier * 100 + 1e-9) / 100;
+  const cash = floor2(round.bet * round.multiplier);
 
   return (
-    <div>
+    <div className="zx">
       {bar}
-      <div className="hl-strip">{prev.map((c, i) => <PlayingCard key={i} rank={c.rank} suit={c.suit} small />)}</div>
-      <div className="hl-table"><PlayingCard rank={cur.rank} suit={cur.suit} /></div>
-      <div className="hl-info">
-        <span className="muted">{s.wins}: <b className="tabular">{round.wins}</b></span>
-        <span className="muted">{s.mult}: <b className="tabular">{round.multiplier > 0 ? `${round.multiplier}x` : "—"}</b></span>
-      </div>
-      <div className="hl-actions">
-        {(["higher", "lower", "equal"] as const).map((a) => (
-          <button key={a} type="button" className="btn" disabled={busy || !opts[a]?.available} onClick={() => onGuess(a)}>
-            {a === "higher" ? "▲ " : a === "lower" ? "▼ " : "＝ "}{s[a]}
-            <small className="tabular">{opts[a]?.available ? `${opts[a].chance}% · ${opts[a].multiplier}x` : "—"}</small>
+      <div className="zx-panel">
+        <div className="zx-bar" aria-live="polite">
+          <div>
+            <div className="zx-k">{s.mult}</div>
+            <div key={round.multiplier} className={"zx-v " + (round.multiplier > 0 ? "em pop" : "dim")}>{round.multiplier > 0 ? `${round.multiplier}x` : "1.00x"}</div>
+          </div>
+          <div className="zx-right">
+            <div className="zx-k">{s.cash}</div>
+            <div key={cash} className={"zx-v " + (round.canCashout ? "pop" : "dim")}>{round.canCashout ? money(cash) : "0.00"}</div>
+          </div>
+          <div className="zx-sub"><span>{s.wins}: <b>{round.wins}</b></span><span>{s.bet}: <b>{money(round.bet)}</b></span></div>
+        </div>
+
+        <div className="zx-felt">
+          <div className="zx-trail">{prev.map((c, i) => <PlayingCard key={i} rank={c.rank} suit={c.suit} small />)}</div>
+          <PlayingCard key={round.cardIndex ?? cards.length} rank={cur.rank} suit={cur.suit} flip />
+        </div>
+
+        <div className="zx-acts">
+          {(["higher", "lower", "equal"] as const).map((a) => {
+            const o = opts[a];
+            return (
+              <button key={a} type="button" className={"zx-act " + (a === "higher" ? "up" : a === "lower" ? "down" : "eq")} disabled={busy || !o?.available} onClick={() => onGuess(a)}>
+                <span>{a === "higher" ? "▲ " : a === "lower" ? "▼ " : "＝ "}{s[a]}</span>
+                <small>{o?.available ? `${o.chance}% · ${o.multiplier}x` : "—"}</small>
+                {o?.available && <i style={{ width: `${Math.min(100, Number(o.chance) || 0)}%` }} />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="zx-two">
+          <button type="button" className="zx-ghost" disabled={busy || round.skipsLeft <= 0} onClick={() => onGuess("skip")}>⏭ {s.skip} ({round.skipsLeft} {s.skipsLeft})</button>
+          <button type="button" className={"zx-cta" + (round.canCashout && !busy ? " live" : "")} disabled={busy || !round.canCashout} onClick={onCashout}>
+            {s.cashout}{round.canCashout ? ` · ${money(cash)}` : ""}
           </button>
-        ))}
-      </div>
-      <div className="grid2 hl-bottom">
-        <button type="button" className="btn ghost" disabled={busy || round.skipsLeft <= 0} onClick={() => onGuess("skip")}>⏭ {s.skip} ({round.skipsLeft} {s.skipsLeft})</button>
-        <button type="button" className="btn green" disabled={busy || !round.canCashout} onClick={onCashout}>💰 {s.cashout}{round.canCashout ? ` ${cash.toFixed(2)}` : ""}</button>
+        </div>
       </div>
     </div>
   );
