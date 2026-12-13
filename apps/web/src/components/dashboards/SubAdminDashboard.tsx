@@ -19,6 +19,9 @@ import {
   useLang,
 } from "../../ui";
 import AdminMonitorPanel from "../../admin/SubAdminDashboard";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -463,6 +466,7 @@ export default function SubAdminDashboard() {
           <ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
 

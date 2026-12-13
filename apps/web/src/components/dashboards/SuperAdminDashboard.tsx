@@ -20,6 +20,9 @@ import {
 } from "../../ui";
 import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
 import { AdminAgentCoins } from "../AdminAgentCoins";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -602,6 +605,7 @@ export default function SuperAdminDashboard() {
           <ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
       <div className="tabs">
