@@ -7,12 +7,10 @@ import {
   Badge,
   CustomerShell,
   EmptyState,
-  LangSwitch,
   MiniBarChart,
   StatusNotice,
   ThemeSwitch,
   fmt,
-  logout,
   post,
   useLang,
 } from "../../ui";
@@ -98,8 +96,6 @@ export default function CustomerDashboard() {
         <div className="row-wrap">
           <button type="button" className="btn small ghost" onClick={load}>{t("refresh")}</button>
           <ThemeSwitch />
-          <LangSwitch />
-          <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
           <AccountProfileMenu />
         </div>
       </div>

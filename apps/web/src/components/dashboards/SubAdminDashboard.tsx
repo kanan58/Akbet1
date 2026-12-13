@@ -4,7 +4,6 @@ import { api } from "../../lib/firebase";
 import {
   Badge,
   EmptyState,
-  LangSwitch,
   LoadingState,
   MiniBarChart,
   Stat,
@@ -13,7 +12,6 @@ import {
   Table,
   ThemeSwitch,
   fmt,
-  logout,
   newKey,
   post,
   useLang,
@@ -464,8 +462,6 @@ export default function SubAdminDashboard() {
         </div>
         <div className="row-wrap">
           <ThemeSwitch />
-          <LangSwitch />
-          <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
           <AccountProfileMenu />
         </div>
       </div>
