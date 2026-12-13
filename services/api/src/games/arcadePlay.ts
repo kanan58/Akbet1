@@ -10,6 +10,7 @@ import type { PoolClient } from "pg";
 import { HttpError, pool } from "../db.js";
 import * as E from "./engine.js";
 import * as A from "./arcade.js";
+import { isPokerGame, verifyPokerRound } from "./poker.js";
 import { assertCanPlay } from "../rg/rg.js";
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, finish, lockWallet, lockRound } from "./core.js";
 
@@ -303,7 +304,7 @@ export async function hiloExpire(c: PoolClient, r: any): Promise<"cashedOut" | "
 }
 
 // =====================================================================================
-// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch).
+// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch, both poker games).
 // =====================================================================================
 export async function verifyArcadeRound(userId: string, roundId: string) {
   const q = await pool.query(
@@ -313,11 +314,13 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   if (!q.rowCount) throw new HttpError(404, "Round not found");
   const r = q.rows[0];
   const isMines = r.game_id === "mines";
-  if (!isMines && !A.isArcadeGame(r.game_id)) {
-    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno and scratch. Other games return their proof in the round response.");
+  if (!isMines && !isPokerGame(r.game_id) && !A.isArcadeGame(r.game_id)) {
+    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
   }
   if (r.status === "open" || !r.round_proof) throw new HttpError(400, "The seed is revealed when the round finishes");
   const proof = r.round_proof as E.RoundProof;
+
+  if (isPokerGame(r.game_id)) return verifyPokerRound(r);
 
   if (isMines) {
     const proofValid = E.verifyRoundProof(proof, "mines", A.minesProofOutcome(r.result));
