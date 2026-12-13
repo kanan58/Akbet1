@@ -15,7 +15,8 @@ const uid = (req: any): string => req.user.id;
 
 export const gamesRouter = Router(); // customers only (checked in index.ts)
 
-// Kill switches. GAMES_ENABLED=false turns every game off; DISABLED_GAMES="crash,mines" turns off single games.
+// Kill switches. GAMES_ENABLED=false turns every game off; DISABLED_GAMES="crash,mines,keno,scratch" turns off single games
+// (the first path segment is the game id, so /keno and /keno/paytable are both blocked).
 const off = new Set((process.env.DISABLED_GAMES ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 gamesRouter.use((req, res, next) => {
   const g = req.path.split("/")[1];
@@ -164,47 +165,6 @@ gamesRouter.post("/rps", async (req, res) => {
   res.json(await AG.playRps(uid(req), b.amount, b.pick, b.idempotencyKey));
 });
 
-// Keno: pick 1 - 10 different numbers from 1 - 40. With risk=classic|low|high the server draws 20 numbers and pays from that risk's
-// paytable; without risk it plays the original game (10 drawn). The paytable depends on how many numbers were picked.
-const kenoPicks = z.array(z.number().int().min(1).max(A.KENO_POOL)).min(1).max(A.KENO_MAX_PICKS)
-  .refine((p) => new Set(p).size === p.length, "Pick different numbers");
-const kenoRisk = z.enum(A.KENO_RISKS);
-gamesRouter.get("/keno/odds", async (req, res) => {
-  const q = z.object({ risk: kenoRisk.optional() }).parse(req.query);
-  const { rtp, maxPayout } = await arcadeInfo("keno");
-  const tables: Record<string, { hits: number; multiplier: number; chance: number }[]> = {};
-  for (let n = 1; n <= A.KENO_MAX_PICKS; n++) {
-    const t = q.risk ? A.kenoPaytableV2(rtp, n, q.risk) : A.kenoPaytable(rtp, n);
-    tables[String(n)] = t.map((multiplier, hits) => ({ hits, multiplier, chance: (q.risk ? A.kenoHitChanceV2(n, hits) : A.kenoHitChance(n, hits)) * 100 }));
-  }
-  res.set("Cache-Control", "private, max-age=30");
-  res.json({
-    pool: A.KENO_POOL, drawn: q.risk ? A.KENO_DRAWN_V2 : A.KENO_DRAWN, maxPicks: A.KENO_MAX_PICKS,
-    ...(q.risk ? { risk: q.risk } : {}), risks: A.KENO_RISKS, tables, ...(maxPayout !== undefined ? { maxPayout } : {}),
-  });
-});
-gamesRouter.post("/keno", async (req, res) => {
-  const b = z.object({ amount, picks: kenoPicks, risk: kenoRisk.optional(), idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.playKeno(uid(req), b.amount, b.picks, b.idempotencyKey, b.risk));
-});
-
-// Scratch: a 3 x 3 card, three equal symbols win that symbol's prize. The prize list is fixed, only the win chances follow the RTP.
-gamesRouter.get("/scratch/odds", async (_req, res) => {
-  const { rtp, maxPayout } = await arcadeInfo("scratch");
-  const chances = A.scratchChances(rtp);
-  res.set("Cache-Control", "private, max-age=30");
-  res.json({
-    cells: A.SCRATCH_CELLS,
-    prizes: A.SCRATCH_SYMBOLS.map((symbol, i) => ({ symbol, multiplier: A.SCRATCH_PRIZES[i], chance: chances[i]! * 100 })),
-    winChance: chances.reduce((s, c) => s + c, 0) * 100,
-    ...(maxPayout !== undefined ? { maxPayout } : {}),
-  });
-});
-gamesRouter.post("/scratch", async (req, res) => {
-  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.playScratch(uid(req), b.amount, b.idempotencyKey));
-});
-
 // Hi-Lo: start deals the first card. guess = higher | lower | equal | skip. cashout settles at the current multiplier.
 // An unfinished round shows up in GET /games/active so the page can continue after a reload.
 gamesRouter.post("/hilo/start", async (req, res) => {
@@ -218,6 +178,31 @@ gamesRouter.post("/hilo/guess", async (req, res) => {
 gamesRouter.post("/hilo/cashout", async (req, res) => {
   const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
   res.json(await AG.hiloCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
+// Keno: pick 1-10 numbers from 1-40, the server draws 10. The paytable (multiplier by hits for every pick count) is small,
+// read-only and cached, so the page can show exactly what POST /keno pays.
+gamesRouter.get("/keno/paytable", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("keno");
+  const table: Record<string, number[]> = {};
+  for (let n = 1; n <= A.KENO_MAX_PICKS; n++) table[String(n)] = A.kenoTable(rtp, n);
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ pool: A.KENO_POOL, draws: A.KENO_DRAWS, maxPicks: A.KENO_MAX_PICKS, paytable: table, ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/keno", async (req, res) => {
+  const b = z.object({ amount, picks: z.array(z.number().int().min(1).max(A.KENO_POOL)).min(1).max(A.KENO_MAX_PICKS), idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.playKeno(uid(req), b.amount, b.picks, b.idempotencyKey));
+});
+
+// Scratch card: 3x3, three of the same symbol win that symbol's prize. odds lists the six prizes and their chance.
+gamesRouter.get("/scratch/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("scratch");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ prizes: A.scratchTable(rtp).map((t) => ({ symbol: t.symbol, multiplier: t.multiplier, chance: Math.round(t.p * 1e6) / 1e4 })), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/scratch", async (req, res) => {
+  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.playScratch(uid(req), b.amount, b.idempotencyKey));
 });
 
 // Re-derives a finished mines / limbo / hilo / rps / keno / scratch round from its revealed seed and checks the HMAC proof.

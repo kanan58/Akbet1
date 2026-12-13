@@ -20,7 +20,7 @@ const keyConflict = () =>
 // Instant games: Limbo, Rock Paper Scissors, Keno and Scratch
 // =====================================================================================
 type InstantGame = "limbo" | "rps" | "keno" | "scratch";
-type InstantParams = { target: number } | { pick: A.RpsPick } | { picks: number[] } | { picks: number[]; risk: A.KenoRisk } | Record<string, never>;
+type InstantParams = { target: number } | { pick: A.RpsPick } | { picks: number[] } | Record<string, never>;
 type Draw = (rtp: number, seed: string, roundId: string) => { multiplier: number; detail: Record<string, unknown> };
 
 // The stored result of an earlier request with the same idempotency key. Never charges again.
@@ -108,20 +108,12 @@ export const playRps = async (userId: string, amount: number, pick: A.RpsPick, i
   return runInstant(userId, "rps", amount, { pick }, (rtp, seed, id) => A.rps(rtp, pick, seed, id), idempotencyKey);
 };
 
-// Keno: the player sends 1 - 10 different numbers from 1 - 40. With a risk level (classic / low / high) the server draws 20 numbers
-// and pays from that risk's paytable. Without one the original game (10 drawn, one paytable) is played, so older clients keep working.
-export const playKeno = async (userId: string, amount: number, picks: number[], idempotencyKey?: string, risk?: A.KenoRisk) => {
+export const playKeno = async (userId: string, amount: number, picks: number[], idempotencyKey?: string) => {
   if (!A.isKenoPicks(picks)) throw new HttpError(400, "Pick 1 to 10 different numbers from 1 to 40");
-  if (risk !== undefined && !A.isKenoRisk(risk)) throw new HttpError(400, "Risk must be classic, low or high");
-  const sorted = [...picks].sort((x, y) => x - y); // same picks in any order = same request
-  if (risk === undefined) {
-    return runInstant(userId, "keno", amount, { picks: sorted }, (rtp, seed, id) => A.keno(rtp, sorted, seed, id), idempotencyKey);
-  }
-  // risk is part of the idempotent request: the same key with another risk level is an IDEMPOTENCY_CONFLICT, never a second charge.
-  return runInstant(userId, "keno", amount, { picks: sorted, risk }, (rtp, seed, id) => A.kenoV2(rtp, sorted, risk, seed, id), idempotencyKey);
+  const sorted = [...picks].sort((a, b) => a - b); // same picks in any order = same bet (idempotent retries)
+  return runInstant(userId, "keno", amount, { picks: sorted }, (rtp, seed, id) => A.keno(rtp, sorted, seed, id), idempotencyKey);
 };
 
-// Scratch: no player input besides the bet; the server decides the card.
 export const playScratch = async (userId: string, amount: number, idempotencyKey?: string) =>
   runInstant(userId, "scratch", amount, {}, (rtp, seed, id) => A.scratch(rtp, seed, id), idempotencyKey);
 

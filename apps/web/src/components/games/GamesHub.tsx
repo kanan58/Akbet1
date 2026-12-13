@@ -51,7 +51,7 @@ const GAMES = [
   ["limbo", "📈"],
   ["hilo", "🃏"],
   ["rps", "✊"],
-  ["keno", "🎱"],
+  ["keno", "🎯"],
   ["scratch", "🎟️"],
 ] as const;
 
@@ -59,22 +59,22 @@ const L: Record<"en" | "am", Record<string, string>> = {
   en: {
     noApi: "API URL is missing or points to localhost. Set NEXT_PUBLIC_API_URL to your deployed API URL and redeploy.",
     noCoins: "Not enough coins for this stake.", enterBet: "Enter a bet amount.",
-    rolled: "Rolled", result: "Result", landed: "Landed on", slot: "Slot", linesHit: "Winning lines",
+    kenoHits: "hits", rolled: "Rolled", result: "Result", landed: "Landed on", slot: "Slot", linesHit: "Winning lines",
     win: "🎉 You won", pushMsg: "Break-even push (1.00x)", back: "Returned", none: "No win this time",
     cashed: "Cashed out", crashed: "Crashed at", boom: "Boom! You hit a mine", safe: "Safe!", cleared: "All safe tiles found!",
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
-    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits",
+    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
     noCoins: "ለዚህ ውርርድ በቂ ሳንቲም የለም።", enterBet: "የውርርድ መጠን ያስገቡ።",
-    rolled: "የወጣው", result: "ውጤት", landed: "የደረሰው", slot: "ቦታ", linesHit: "የአሸናፊ መስመሮች",
+    kenoHits: "ተመታ", rolled: "የወጣው", result: "ውጤት", landed: "የደረሰው", slot: "ቦታ", linesHit: "የአሸናፊ መስመሮች",
     win: "🎉 አሸንፈዋል", pushMsg: "እኩል ተመላሽ (1.00x)", back: "ተመልሷል", none: "በዚህ ጊዜ አላሸነፉም",
     cashed: "ተቀብለዋል", crashed: "የተከሰከሰው በ", boom: "ፈንጂ ነካችሁ!", safe: "ደህና!", cleared: "ሁሉም ደህና ሳጥኖች ተገኝተዋል!",
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
-    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል",
+    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች",
   },
 };
 
@@ -335,7 +335,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "plinko") return `${l.slot} ${Number(o.slot) + 1}: ${o.multiplier}x`;
     if (o.game === "limbo") return `${l.rolled} ${Number(o.roll).toFixed(2)}x · ${Number(o.target).toFixed(2)}x`;
     if (o.game === "rps") return `${o.pick} vs ${o.house}`;
-    if (o.game === "keno") return `${l.hitsLbl}: ${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
+    if (o.game === "keno") return `${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0} ${l.kenoHits}`;
+    if (o.game === "scratch") return o.win ? `3 × ${o.multiplier}x` : "";
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
