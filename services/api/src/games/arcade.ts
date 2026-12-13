@@ -436,3 +436,11 @@ export function scratch(rtp: number, seed: string, roundId: string) {
     detail: { grid: scratchGrid(seed, roundId, tier), win, symbol: win ? SCRATCH_SYMBOLS[tier]! : null },
   };
 }
+// The multiplier a stored scratch outcome must have been paid with: its symbol's prize, 0 for a losing card.
+// null = the outcome is malformed (used by GET /games/verify to check the stored multiplier and payout).
+export function scratchStoredMultiplier(outcome: any): number | null {
+  if (!outcome || typeof outcome.win !== "boolean") return null;
+  if (!outcome.win) return outcome.symbol === null ? 0 : null;
+  const i = (SCRATCH_SYMBOLS as readonly string[]).indexOf(outcome.symbol);
+  return i >= 0 ? SCRATCH_PRIZES[i]! : null;
+}
