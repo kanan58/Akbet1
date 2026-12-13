@@ -295,6 +295,100 @@ async function conserved(id: string, start: number) {
   ok("legacy mines round: proof valid, layout reported as not re-computable", lv.proofValid === true && lv.outcomeRecomputed === null && lv.verified === true);
 }
 
+// ================= Keno (classic / low / high, 20 of 40 drawn; legacy 10-draw without risk) =================
+{
+  const gs = (await q("select rtp, min_bet, max_bet from game_settings where game_id='keno'")).rows[0];
+  ok("keno has a game_settings row (migration 022)", !!gs, gs ? `rtp ${gs.rtp}` : "");
+  const rtpCfg = num(gs.rtp), stake = Math.max(10, num(gs.min_bet));
+  const u = await newPlayer(100_000);
+  const risks = ["classic", "low", "high"] as const;
+  let n = 0, shapeOk = true, payOk = true;
+  for (let i = 0; i < 60; i++) {
+    const risk = risks[i % 3]!, picks = Array.from({ length: 1 + (i % 10) }, (_, j) => 1 + j * 3 + (i % 3)); // 1..10 picks within 1..40
+    const r: any = await AG.playKeno(u, stake, picks, randomUUID(), risk);
+    n++;
+    if (r.drawn?.length !== 20 || r.risk !== risk || r.hitCount !== r.hits.length || r.picks.length !== picks.length) shapeOk = false;
+    const table = A.kenoPaytableV2(rtpCfg, picks.length, risk);
+    if (r.multiplier !== table[r.hitCount] || r.payout !== Math.round(stake * r.multiplier * 100) / 100) payOk = false;
+  }
+  ok("keno 60 bets (all risks, 1-10 picks) settle with a 20-number draw", shapeOk && n === 60);
+  ok("keno payout = bet x paytable[hits] for the stored rtp", payOk);
+  ok("keno wallet conserved against the ledger", await conserved(u, 100_000));
+  ok(`keno turnover: ledger 'bet' sum is exactly ${60 * stake}`, (await ledgerSum(u, "bet")) === 60 * stake);
+  ok("keno rounds are stored with game_id keno and the rtp used", (await q("select 1 from game_rounds where user_id=$1 and game_id='keno' and rtp_used=$2", [u, rtpCfg])).rowCount === 60);
+
+  // verification from the database row, every risk + the legacy shape
+  for (const risk of risks) {
+    const r: any = await AG.playKeno(u, stake, [5, 9, 12, 20, 33], randomUUID(), risk);
+    const v: any = await AG.verifyArcadeRound(u, r.roundId);
+    ok(`keno ${risk} round verifies from the database row`, v.verified === true && v.proofValid && v.outcomeRecomputed && v.payoutConsistent === true);
+  }
+  const legacy: any = await AG.playKeno(u, stake, [5, 9, 12, 20, 33], randomUUID());
+  const lv: any = await AG.verifyArcadeRound(u, legacy.roundId);
+  ok("keno legacy 10-draw round (no risk) still plays and verifies", legacy.drawn.length === 10 && lv.verified === true && lv.payoutConsistent === true);
+
+  // tampering with the stored round is caught
+  const win: any = await (async () => { for (let i = 0; i < 400; i++) { const r: any = await AG.playKeno(u, stake, [1], randomUUID(), "classic"); if (r.multiplier > 0) return r; } return null; })();
+  ok("keno found a winning 1-pick round to tamper with", !!win);
+  if (win) {
+    await q("update game_rounds set multiplier = multiplier + 1 where id=$1", [win.roundId]);
+    const t1: any = await AG.verifyArcadeRound(u, win.roundId);
+    ok("keno verify rejects a changed multiplier column", t1.verified === false && t1.payoutConsistent === false && t1.outcomeRecomputed === true);
+    await q("update game_rounds set multiplier = multiplier - 1, payout = payout * 2 where id=$1", [win.roundId]);
+    const t2: any = await AG.verifyArcadeRound(u, win.roundId);
+    ok("keno verify rejects a payout above bet x multiplier", t2.verified === false && t2.payoutConsistent === false);
+    await q("update game_rounds set payout = payout / 2 where id=$1", [win.roundId]);
+    ok("keno verify passes again once the row is restored", ((await AG.verifyArcadeRound(u, win.roundId)) as any).verified === true);
+  }
+
+  // idempotency: same key = stored round, no second charge; different params = 409
+  const k: any = await AG.playKeno(u, stake, [3, 7, 11], "keno-key-00001", "high");
+  const before = await balance(u);
+  const again: any = await AG.playKeno(u, stake, [11, 3, 7], "keno-key-00001", "high"); // same picks, other order
+  ok("keno same key (picks in another order) returns the stored round", again.deduplicated === true && again.roundId === k.roundId);
+  ok("keno same key does not charge again", (await balance(u)) === before);
+  const c1: any = await rejects(AG.playKeno(u, stake, [3, 7, 11], "keno-key-00001", "low"));
+  ok("keno same key with another risk level -> 409 IDEMPOTENCY_CONFLICT", c1 instanceof HttpError && c1.status === 409 && c1.code === "IDEMPOTENCY_CONFLICT");
+  const c2: any = await rejects(AG.playKeno(u, stake, [3, 7, 12], "keno-key-00001", "high"));
+  ok("keno same key with other picks -> 409", c2 instanceof HttpError && c2.status === 409);
+  const c3: any = await rejects(AG.playKeno(u, stake, [3, 7, 11], "keno-key-00001"));
+  ok("keno same key without risk (legacy) vs with risk -> 409", c3 instanceof HttpError && c3.status === 409);
+  ok("keno same key, other amount -> 409", ((await rejects(AG.playKeno(u, stake + 1, [3, 7, 11], "keno-key-00001", "high"))) as any)?.status === 409);
+
+  // input validation: nothing is charged
+  const vb = await balance(u);
+  ok("keno 0 picks -> 400", ((await rejects(AG.playKeno(u, stake, [], randomUUID(), "classic"))) as any)?.status === 400);
+  ok("keno 11 picks -> 400", ((await rejects(AG.playKeno(u, stake, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], randomUUID(), "classic"))) as any)?.status === 400);
+  ok("keno duplicate picks -> 400", ((await rejects(AG.playKeno(u, stake, [4, 4], randomUUID(), "classic"))) as any)?.status === 400);
+  ok("keno pick 0 / 41 -> 400", ((await rejects(AG.playKeno(u, stake, [0], randomUUID(), "classic"))) as any)?.status === 400 &&
+    ((await rejects(AG.playKeno(u, stake, [41], randomUUID(), "classic"))) as any)?.status === 400);
+  ok("keno unknown risk level -> 400", ((await rejects(AG.playKeno(u, stake, [1], randomUUID(), "wild" as any))) as any)?.status === 400);
+  ok("keno invalid requests charge nothing", (await balance(u)) === vb);
+
+  // concurrency: 12 identical requests = ONE round, charged once
+  const racer = await newPlayer(1000);
+  const res = await Promise.all(Array.from({ length: 12 }, () => AG.playKeno(racer, 50, [2, 4, 6, 8], "keno-race-0001", "classic").catch((e) => e)));
+  const good = res.filter((x: any) => !(x instanceof Error)) as any[];
+  ok("keno 12 concurrent same-key requests: all succeed with ONE round id", good.length === 12 && new Set(good.map((x) => x.roundId)).size === 1);
+  ok("keno 12 concurrent same-key requests: one round row, charged once", (await q("select 1 from game_rounds where user_id=$1", [racer])).rowCount === 1 &&
+    (await ledgerSum(racer, "bet")) === 50 && (await conserved(racer, 1000)));
+
+  // 30 concurrent different bets on a wallet that covers 10: never overdrawn
+  const poor = await newPlayer(100);
+  const many = await Promise.all(Array.from({ length: 30 }, () => AG.playKeno(poor, 10, [1, 2], randomUUID(), "low").catch((e) => e)));
+  const acc = many.filter((x: any) => !(x instanceof Error)).length;
+  ok("keno 30 concurrent bets on a wallet of 100: never overdrawn, wallet conserved", (await balance(poor)) >= 0 && (await conserved(poor, 100)));
+  ok("keno concurrent bets: every request settled or refused with 402", acc + many.filter((x: any) => x instanceof HttpError && x.status === 402).length === 30 && (await ledgerSum(poor, "bet")) === acc * 10);
+
+  // max payout cap still applies to Keno (high, 10 picks, top prize 1000x)
+  await q("update risk_limits set value=25 where key='max_payout_per_bet'");
+  let capOk = true;
+  const rich = await newPlayer(100_000);
+  for (let i = 0; i < 40; i++) { const w: any = await AG.playKeno(rich, stake, [1, 2], randomUUID(), "high"); if (w.payout > 25) capOk = false; }
+  await q("update risk_limits set value=100000 where key='max_payout_per_bet'");
+  ok("keno payout never exceeds max_payout_per_bet", capOk);
+}
+
 // ================= Verify guards =================
 {
   const u = await newPlayer(1000);
