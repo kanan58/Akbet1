@@ -164,22 +164,28 @@ gamesRouter.post("/rps", async (req, res) => {
   res.json(await AG.playRps(uid(req), b.amount, b.pick, b.idempotencyKey));
 });
 
-// Keno: pick 1 - 10 different numbers from 1 - 40, the server draws 10. The paytable depends on how many numbers were picked.
+// Keno: pick 1 - 10 different numbers from 1 - 40. With risk=classic|low|high the server draws 20 numbers and pays from that risk's
+// paytable; without risk it plays the original game (10 drawn). The paytable depends on how many numbers were picked.
 const kenoPicks = z.array(z.number().int().min(1).max(A.KENO_POOL)).min(1).max(A.KENO_MAX_PICKS)
   .refine((p) => new Set(p).size === p.length, "Pick different numbers");
-gamesRouter.get("/keno/odds", async (_req, res) => {
+const kenoRisk = z.enum(A.KENO_RISKS);
+gamesRouter.get("/keno/odds", async (req, res) => {
+  const q = z.object({ risk: kenoRisk.optional() }).parse(req.query);
   const { rtp, maxPayout } = await arcadeInfo("keno");
   const tables: Record<string, { hits: number; multiplier: number; chance: number }[]> = {};
   for (let n = 1; n <= A.KENO_MAX_PICKS; n++) {
-    const t = A.kenoPaytable(rtp, n);
-    tables[String(n)] = t.map((multiplier, hits) => ({ hits, multiplier, chance: A.kenoHitChance(n, hits) * 100 }));
+    const t = q.risk ? A.kenoPaytableV2(rtp, n, q.risk) : A.kenoPaytable(rtp, n);
+    tables[String(n)] = t.map((multiplier, hits) => ({ hits, multiplier, chance: (q.risk ? A.kenoHitChanceV2(n, hits) : A.kenoHitChance(n, hits)) * 100 }));
   }
   res.set("Cache-Control", "private, max-age=30");
-  res.json({ pool: A.KENO_POOL, drawn: A.KENO_DRAWN, maxPicks: A.KENO_MAX_PICKS, tables, ...(maxPayout !== undefined ? { maxPayout } : {}) });
+  res.json({
+    pool: A.KENO_POOL, drawn: q.risk ? A.KENO_DRAWN_V2 : A.KENO_DRAWN, maxPicks: A.KENO_MAX_PICKS,
+    ...(q.risk ? { risk: q.risk } : {}), risks: A.KENO_RISKS, tables, ...(maxPayout !== undefined ? { maxPayout } : {}),
+  });
 });
 gamesRouter.post("/keno", async (req, res) => {
-  const b = z.object({ amount, picks: kenoPicks, idempotencyKey: idem }).parse(req.body);
-  res.json(await AG.playKeno(uid(req), b.amount, b.picks, b.idempotencyKey));
+  const b = z.object({ amount, picks: kenoPicks, risk: kenoRisk.optional(), idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.playKeno(uid(req), b.amount, b.picks, b.idempotencyKey, b.risk));
 });
 
 // Scratch: a 3 x 3 card, three equal symbols win that symbol's prize. The prize list is fixed, only the win chances follow the RTP.
