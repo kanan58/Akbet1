@@ -7,6 +7,8 @@ import { assertCanPlay } from "../rg/rg.js";
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, lockOpenRound, finish, lockWallet } from "./core.js";
 import { hiloResume, hiloExpire } from "./arcadePlay.js";
 import { minesLayout } from "./arcade.js";
+import { isQuickGame } from "./quick.js";
+import { quickResume, quickExpire } from "./quickPlay.js";
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
 // The stored result of an earlier spin that used the same idempotency key (never charges again).
@@ -383,6 +385,8 @@ export async function activeRounds(userId: string) {
       });
     } else if (r.game_id === "hilo") {
       out.push(hiloResume(r));
+    } else if (isQuickGame(r.game_id)) {
+      out.push(quickResume(r)); // Tower / Stairs
     }
   }
   return out;
@@ -413,7 +417,7 @@ export async function recentHistory(userId: string, limit = 20) {
 }
 
 /**
- * Closes rounds a player walked away from. Only Mines, Crash and Hi-Lo can stay open (other games settle at once).
+ * Closes rounds a player walked away from. Only Mines, Crash, Hi-Lo, Tower and Stairs can stay open (other games settle at once).
  *  - Crash:  the crash point passed long ago, so the round is lost (same rule used when a new round is started).
  *  - Mines with at least one safe pick: cashed out at the multiplier reached so far.
  *  - Mines with no picks: the bet is refunded (as a 'refund', not counted as wagered), because the player never actually played.
@@ -421,7 +425,7 @@ export async function recentHistory(userId: string, limit = 20) {
  * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
  */
 export async function expireStaleRounds(hours = 24, batch = 200) {
-  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0 };
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0, quickCashedOut: 0, quickRefunded: 0 };
   const stale = await pool.query(
     `select id from game_rounds
      where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
@@ -457,6 +461,9 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
       } else if (r.game_id === "hilo") {
         if ((await hiloExpire(c, r)) === "cashedOut") out.hiloCashedOut++;
         else out.hiloRefunded++;
+      } else if (isQuickGame(r.game_id)) {
+        if ((await quickExpire(c, r)) === "cashedOut") out.quickCashedOut++;
+        else out.quickRefunded++;
       } else {
         return;
       }

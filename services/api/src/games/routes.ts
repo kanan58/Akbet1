@@ -5,6 +5,8 @@ import * as G from "./play.js";
 import * as E from "./engine.js";
 import * as A from "./arcade.js";
 import * as AG from "./arcadePlay.js";
+import * as Q from "./quick.js";
+import * as QP from "./quickPlay.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -24,7 +26,7 @@ gamesRouter.use((req, res, next) => {
   next();
 });
 
-// Unfinished crash / mines / hilo rounds, so the page can continue after a reload.
+// Unfinished crash / mines / hilo / tower / stairs rounds, so the page can continue after a reload.
 gamesRouter.get("/active", async (req, res) => res.json(await G.activeRounds(uid(req))));
 gamesRouter.get("/history", async (req, res) => {
   const limit = z.coerce.number().int().min(1).max(50).default(20).parse(req.query.limit ?? 20);
@@ -179,10 +181,89 @@ gamesRouter.post("/hilo/cashout", async (req, res) => {
   res.json(await AG.hiloCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps round from its revealed seed and checks the HMAC proof.
+// ---------------------------------------------------------------------------------------------
+// Quick games: Keno, Tower, Stairs, Scratch. Same rules as the arcade games above: every draw, odds table and payout is
+// decided on the server from the committed round seed, idempotencyKey = safe retry, payouts are capped at the published
+// max win, kill switch via DISABLED_GAMES="keno,tower,stairs,scratch". The odds endpoints are read-only and small.
+// ---------------------------------------------------------------------------------------------
+
+// Keno: pick 1-10 numbers from 1-40, the server draws 10. GET /keno/odds?risk=medium returns the paytable for every pick count.
+gamesRouter.get("/keno/odds", async (req, res) => {
+  const q = z.object({ risk: z.enum(Q.KENO_RISKS).default("medium") }).parse(req.query);
+  const { rtp, maxPayout } = await arcadeInfo("keno");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ ...Q.kenoOdds(rtp, q.risk), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/keno", async (req, res) => {
+  const b = z.object({
+    amount,
+    picks: z.array(z.number().int().min(1).max(Q.KENO_POOL)).min(1).max(Q.KENO_MAX_PICKS)
+      .refine((p) => new Set(p).size === p.length, "Picks must be different numbers"),
+    risk: z.enum(Q.KENO_RISKS),
+    idempotencyKey: idem,
+  }).parse(req.body);
+  res.json(await QP.playKeno(uid(req), b.amount, b.picks, b.risk, b.idempotencyKey));
+});
+
+// Tower: 8 floors, one tile per floor. start -> pick (row + tile) ... -> cashout, or a bust tile ends the round.
+// `row` is the floor the player is looking at; if the round already moved on the current state comes back with stale=true.
+gamesRouter.get("/tower/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("tower");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ ...Q.climbPublicInfo(rtp).tower, ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/tower/start", async (req, res) => {
+  const b = z.object({ amount, difficulty: z.enum(Q.TOWER_DIFFICULTIES), idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.towerStart(uid(req), b.amount, b.difficulty, b.idempotencyKey));
+});
+gamesRouter.post("/tower/pick", async (req, res) => {
+  const b = roundId.extend({
+    row: z.number().int().min(0).max(Q.TOWER_ROWS - 1),
+    tile: z.number().int().min(0).max(3),
+    idempotencyKey: idem,
+  }).parse(req.body);
+  res.json(await QP.towerPick(uid(req), b.roundId, b.row, b.tile, b.idempotencyKey));
+});
+gamesRouter.post("/tower/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.towerCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
+// Stairs: one rung at a time. start -> step ... -> cashout, or a trap ends the round. `step` works like Tower's `row`.
+gamesRouter.get("/stairs/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("stairs");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ ...Q.climbPublicInfo(rtp).stairs, ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/stairs/start", async (req, res) => {
+  const b = z.object({ amount, risk: z.enum(Q.STAIRS_RISKS), idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.stairsStart(uid(req), b.amount, b.risk, b.idempotencyKey));
+});
+gamesRouter.post("/stairs/step", async (req, res) => {
+  const b = roundId.extend({ step: z.number().int().min(0).max(40), idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.stairsStep(uid(req), b.roundId, b.step, b.idempotencyKey));
+});
+gamesRouter.post("/stairs/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.stairsCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
+// Scratch: a 3x3 (match 3) or 4x4 (match 4) card. The whole card is drawn and settled in one request;
+// the page only reveals it tile by tile.
+gamesRouter.get("/scratch/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("scratch");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ ...Q.scratchOdds(rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/scratch", async (req, res) => {
+  const b = z.object({ amount, size: z.union([z.literal(3), z.literal(4)]).default(3), idempotencyKey: idem }).parse(req.body);
+  res.json(await QP.playScratch(uid(req), b.amount, b.size, b.idempotencyKey));
+});
+
+// Re-derives a finished mines / limbo / hilo / rps / keno / tower / stairs / scratch round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
-  res.json(await AG.verifyArcadeRound(uid(req), id));
+  res.json((await QP.verifyQuickRound(uid(req), id)) ?? (await AG.verifyArcadeRound(uid(req), id)));
 });
 
 // Super admin: change a game's settings. Every change is logged with a reason.

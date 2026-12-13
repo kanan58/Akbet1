@@ -36,6 +36,10 @@ const MinesGame = dynamic(() => import("./MinesGame"), { ssr: false, loading: Ga
 const LimboGame = dynamic(() => import("./LimboGame"), { ssr: false, loading: GameLoading });
 const HiLoGame = dynamic(() => import("./HiLoGame"), { ssr: false, loading: GameLoading });
 const RpsGame = dynamic(() => import("./RpsGame"), { ssr: false, loading: GameLoading });
+const KenoGame = dynamic(() => import("./KenoGame"), { ssr: false, loading: GameLoading });
+const TowerGame = dynamic(() => import("./TowerGame"), { ssr: false, loading: GameLoading });
+const StairsGame = dynamic(() => import("./StairsGame"), { ssr: false, loading: GameLoading });
+const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
 const GAMES = [
@@ -49,7 +53,17 @@ const GAMES = [
   ["limbo", "📈"],
   ["hilo", "🃏"],
   ["rps", "✊"],
+  ["keno", "🎯"],
+  ["tower", "🏰"],
+  ["stairs", "🪜"],
+  ["scratch", "🎟️"],
 ] as const;
+
+// Names of the quick games (the older games take their names from the shared dictionary).
+const GAME_LABELS: Record<"en" | "am", Record<string, string>> = {
+  en: { keno: "Keno", tower: "Tower", stairs: "Stairs", scratch: "Scratch" },
+  am: { keno: "ኬኖ", tower: "ግንብ", stairs: "ደረጃ", scratch: "ጭረት" },
+};
 
 const L: Record<"en" | "am", Record<string, string>> = {
   en: {
@@ -61,6 +75,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
     coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins",
+    hits: "Hits", climbed: "Climbed", busted: "Busted — no win",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
@@ -71,6 +86,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
     coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች",
+    hits: "ግጥሚያ", climbed: "የወጡት", busted: "ወድቀዋል — አላሸነፉም",
   },
 };
 
@@ -78,6 +94,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const me = useGuard(["customer"]);
   const { t, lang } = useLang();
   const l = L[lang];
+  const gname = (g: string) => GAME_LABELS[lang][g] ?? t(g);
   const [game, setGame] = useState(initialGame);
   const [amount, setAmount] = useState(10);
   const [mineCount, setMineCount] = useState(3);
@@ -86,6 +103,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [mines, setMines] = useState<number[]>([]);
   const [minesInfo, setMinesInfo] = useState<{ multiplier: number; next: number } | null>(null);
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
+  const [resume, setResume] = useState<any>(null);      // open Tower / Stairs round from /games/active
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
   const [out, setOut] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -111,6 +129,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setCrashInfo(null);
     } else if (r.game === "hilo") {
       setHilo(r);
+      setCrashInfo(null);
+    } else if (r.game === "tower" || r.game === "stairs") {
+      setResume(r);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
@@ -146,7 +167,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setErr(null);
       const r = await fn();
       setOut(r);
-      // The slot shows the new balance itself once its reels have stopped (so the result is not spoiled early).
+      // The slot and the scratch card show the new balance themselves once they are revealed (so the result is not spoiled early).
       if (r?.balance !== undefined && !opts?.deferBalance) setBal(String(r.balance));
       return r;
     } catch (e: any) {
@@ -175,14 +196,18 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const runInstantBet = async (path: string, body: object) => {
     if (!validBet()) return;
     const key = idemKeyRef.current;
-    const isSlot = path === "/games/multi-hot-5";
-    const res = await run(() => post(path, { ...body, idempotencyKey: key }), { deferBalance: isSlot });
+    const deferred = path === "/games/multi-hot-5" || path === "/games/scratch";
+    const res = await run(() => post(path, { ...body, idempotencyKey: key }), { deferBalance: deferred });
     if (res) {
       idemKeyRef.current = newKey();      // a lost answer keeps the SAME key, so a retry can never charge twice
-      if (!isSlot) loadHistory();
+      if (/\/start$/.test(path)) { if (res.roundId) setRound(res.roundId); } // Tower / Stairs: the round is open now
+      else if (!deferred) loadHistory();
     }
     return res;
   };
+
+  // Steps of an open Tower / Stairs round (pick / step / cashout). The component sends its own idempotency key for every step.
+  const runAction = (path: string, body: object) => run(() => post(path, body));
 
   const startCrash = async () => {
     if (!validBet()) return;
@@ -296,8 +321,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setMinesInfo(null);
     setHilo(null);
     setCrashInfo(null);
+    setResume(null);
     idemKeyRef.current = newKey();
-    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo")) {
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tower" || g === "stairs")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -309,6 +335,11 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
 
   const headline = (o: any): string => {
     if (!o) return "";
+    if (o.game === "tower" || o.game === "stairs") {
+      if (o.end === "bust") return l.busted;
+      if (o.push || o.status === "push") return `${l.pushMsg} — ${fmt(o.payout)}`;
+      return `${l.cashed} ${fmt(o.payout)} (${o.multiplier}x)`;
+    }
     if (o.game === "hilo" && o.status === "open") return `🃏 ${o.wins} · ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === false) return l.boom;
     if (o.game === "mines" && o.safe === true && o.payout === undefined) return `${l.safe} ${o.picks} ${l.opened}, ${o.multiplier}x`;
@@ -332,6 +363,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "limbo") return `${l.rolled} ${Number(o.roll).toFixed(2)}x · ${Number(o.target).toFixed(2)}x`;
     if (o.game === "rps") return `${o.pick} vs ${o.house}`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
+    if (o.game === "keno") return `${l.hits}: ${o.matches}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
+    if ((o.game === "tower" || o.game === "stairs") && o.end) return `${l.climbed}: ${o.wins}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
   };
@@ -364,7 +397,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         <div className="scroll">
           {GAMES.map(([g, ic]) => (
             <button type="button" key={g} className={"tab" + (g === game ? " on" : "")} onClick={() => choose(g)}>
-              {ic} {t(g)}
+              {ic} {gname(g)}
             </button>
           ))}
         </div>
@@ -461,6 +494,47 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onPick={pickTile}
           />
         )}
+        {game === "keno" && <KenoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "tower" && (
+          <TowerGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            runBet={runInstantBet}
+            runAction={runAction}
+            resume={resume}
+            onRoundUpdate={(id) => setRound(id)}
+            onSettled={loadHistory}
+          />
+        )}
+        {game === "stairs" && (
+          <StairsGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            runBet={runInstantBet}
+            runAction={runAction}
+            resume={resume}
+            onRoundUpdate={(id) => setRound(id)}
+            onSettled={loadHistory}
+          />
+        )}
+        {game === "scratch" && (
+          <ScratchGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            runBet={runInstantBet}
+            reloadBalance={loadBalance}
+            onSettled={loadHistory}
+          />
+        )}
       </div>
 
       {err && (
@@ -475,7 +549,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && !(out.game === "hilo" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "scratch" && !((out.game === "hilo" || out.game === "tower" || out.game === "stairs") && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
@@ -508,7 +582,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         {history.map((r) => (
           <div key={r.roundId} className="item">
             <div>
-              <span className="row-wrap">{t(r.game)} <Badge s={r.status} /></span>
+              <span className="row-wrap">{gname(r.game)} <Badge s={r.status} /></span>
               <div className="muted tabular" style={{ fontSize: 11 }}>{r.multiplier}x · {new Date(r.createdAt).toLocaleTimeString()}</div>
               {r.game === "dice" && diceSummary(r.outcome, lang) && <div className="muted" style={{ fontSize: 11 }}>{diceSummary(r.outcome, lang)}</div>}
             </div>
