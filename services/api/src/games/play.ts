@@ -5,7 +5,7 @@ import * as E from "./engine.js";
 import { assertCanPlay } from "../rg/rg.js";
 
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, lockOpenRound, finish, lockWallet } from "./core.js";
-import { hiloResume, hiloExpire } from "./arcadePlay.js";
+import { hiloResume, hiloExpire, tankResume, tankExpire } from "./arcadePlay.js";
 import { minesLayout } from "./arcade.js";
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
@@ -383,6 +383,8 @@ export async function activeRounds(userId: string) {
       });
     } else if (r.game_id === "hilo") {
       out.push(hiloResume(r));
+    } else if (r.game_id === "tank") {
+      out.push(tankResume(r));
     }
   }
   return out;
@@ -421,7 +423,7 @@ export async function recentHistory(userId: string, limit = 20) {
  * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
  */
 export async function expireStaleRounds(hours = 24, batch = 200) {
-  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0 };
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0, tankCashedOut: 0, tankRefunded: 0 };
   const stale = await pool.query(
     `select id from game_rounds
      where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
@@ -457,6 +459,9 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
       } else if (r.game_id === "hilo") {
         if ((await hiloExpire(c, r)) === "cashedOut") out.hiloCashedOut++;
         else out.hiloRefunded++;
+      } else if (r.game_id === "tank") {
+        if ((await tankExpire(c, r)) === "cashedOut") out.tankCashedOut++;
+        else out.tankRefunded++;
       } else {
         return;
       }
