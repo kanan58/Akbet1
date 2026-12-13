@@ -1,0 +1,41 @@
+/* Keno: 5 x 8 number grid, payout ladder, reveal states. Pure CSS, no images. Colours come from the theme variables. */
+.kn2-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 8px; min-height: 40px; }
+.kn2-spots { font-size: 14px; color: var(--text-muted, #9aa3b2); }
+.kn2-spots b { color: var(--text, #f1f5f9); font-variant-numeric: tabular-nums; font-size: 18px; }
+.kn2-risk { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 8px; }
+.kn2-risk button { min-height: 40px; border-radius: 999px; border: 1px solid var(--line, #2a3342); background: transparent; color: var(--text, #f1f5f9); font-weight: 700; cursor: pointer; }
+.kn2-risk button.on { background: var(--accent-gold, #f5b718); color: var(--accent-gold-ink, #1a1300); border-color: transparent; }
+.kn2-risk button:disabled { opacity: .55; cursor: default; }
+.kn2-msg { text-align: center; margin: 0 0 6px; min-height: 40px; font-weight: 700; font-size: 13px; }
+.kn2-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 6px 0 8px; }
+.kn2-n { min-width: 0; height: 42px; padding: 0; border-radius: 10px; border: 1px solid var(--line, #2a3342); background: var(--bg, #090e1c); color: var(--text, #f1f5f9);
+  font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; cursor: pointer; position: relative; transition: transform .1s ease, background-color .15s ease; }
+.kn2-n:active:not(:disabled) { transform: scale(.94); }
+.kn2-n:disabled { cursor: default; }
+.kn2-n.pick { background: var(--accent-gold-soft, rgba(245,183,24,.15)); border-color: var(--accent-gold, #f5b718); color: var(--accent-gold, #f5b718); }
+.kn2-n.drawn { background: var(--accent-cyan-soft, rgba(56,189,248,.18)); border-color: var(--accent-cyan, #38bdf8); color: var(--accent-cyan, #38bdf8); animation: kn2-pop .2s ease; }
+.kn2-n.hit { background: var(--accent-emerald, #2ee59d); border-color: var(--accent-emerald, #2ee59d); color: var(--accent-emerald-ink, #04281a); animation: kn2-pop .25s ease; }
+.kn2-n.hit::after { content: ""; position: absolute; inset: 3px; border-radius: 7px; border: 2px solid rgba(255,255,255,.55); }
+.kn2-legend { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; font-size: 12px; color: var(--text-muted, #9aa3b2); margin: 0 0 6px; }
+.kn2-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; vertical-align: -2px; margin-right: 4px; border: 1px solid; }
+.kn2-legend .p { border-color: var(--accent-gold, #f5b718); background: var(--accent-gold-soft, rgba(245,183,24,.15)); }
+.kn2-legend .d { border-color: var(--accent-cyan, #38bdf8); background: var(--accent-cyan-soft, rgba(56,189,248,.18)); }
+.kn2-legend .h { border-color: var(--accent-emerald, #2ee59d); background: var(--accent-emerald, #2ee59d); }
+.kn2-ladder-title { font-size: 12px; color: var(--text-muted, #9aa3b2); margin: 6px 0 4px; }
+.kn2-ladder { display: flex; gap: 5px; overflow-x: auto; padding: 2px 0 6px; -webkit-overflow-scrolling: touch; }
+.kn2-ladder > div { flex: none; min-width: 58px; text-align: center; border: 1px solid var(--line, #2a3342); border-radius: 9px; padding: 4px 6px; font-size: 12px; }
+.kn2-ladder small { display: block; color: var(--text-muted, #9aa3b2); }
+.kn2-ladder b { display: block; font-variant-numeric: tabular-nums; font-size: 13px; }
+.kn2-ladder .zero { opacity: .45; }
+.kn2-ladder .on { border-color: var(--accent-emerald, #2ee59d); background: var(--accent-emerald-soft, rgba(46,229,157,.14)); color: var(--accent-emerald, #2ee59d); }
+.kn2-ladder .on small { color: inherit; }
+.kn2-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
+.kn2-row .btn { min-width: 0; }
+.kn2-banner { margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; font-weight: 700; text-align: center; border: 1px solid var(--line, #2a3342); }
+.kn2-banner.win { background: var(--accent-emerald-soft, rgba(46,229,157,.14)); color: var(--accent-emerald, #2ee59d); }
+.kn2-banner.lose { background: var(--accent-coral-soft, rgba(255,107,122,.15)); color: var(--accent-coral, #ff6b7a); }
+.kn2-banner.push { background: var(--accent-gold-soft, rgba(245,183,24,.15)); color: var(--accent-gold, #f5b718); }
+.kn2-fair { margin-top: 8px; font-size: 12px; word-break: break-all; }
+.kn2-fair > div { margin-top: 6px; }
+@keyframes kn2-pop { from { transform: scale(.72); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .kn2-n, .kn2-n.drawn, .kn2-n.hit { animation: none; transition: none; } }
