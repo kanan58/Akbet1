@@ -1,4 +1,4 @@
-// Pure game math + fairness for the arcade games: Limbo, Hi-Lo and Rock Paper Scissors. No database access here.
+// Pure game math + fairness for the arcade games: Limbo, Hi-Lo, Rock Paper Scissors, Keno and Scratch. No database access here.
 //
 // Fairness model (same trust model as the older games, but now independently re-computable):
 //   * The server creates a random round seed. Its SHA-256 (seedHash) is the commitment; it is shown to the player
@@ -14,7 +14,7 @@ import { createRng } from "./fair.js";
 import { createRoundSeed, floor2, signRoundProof, verifyRoundProof, type RoundProof } from "./engine.js";
 
 export { createRoundSeed };
-export const ARCADE_GAMES = ["limbo", "hilo", "rps"] as const;
+export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch"] as const;
 export type ArcadeGame = (typeof ARCADE_GAMES)[number];
 export const isArcadeGame = (g: string): g is ArcadeGame => (ARCADE_GAMES as readonly string[]).includes(g);
 
@@ -33,7 +33,7 @@ export const signArcadeProof = (seed: string, roundId: string, game: ArcadeGame,
 export const verifyArcadeProof = (proof: RoundProof, game: ArcadeGame, outcome: unknown): boolean =>
   verifyRoundProof(proof, game, canonical(outcome));
 
-// Recomputes limbo / rps / hilo from the revealed seed. true = every random value in the outcome is what the seed produces.
+// Recomputes limbo / rps / keno / scratch / hilo from the revealed seed. true = every random value in the outcome is what the seed produces.
 export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string, rtp: number, outcome: any): boolean {
   try {
     if (game === "limbo") {
@@ -43,6 +43,14 @@ export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string,
     if (game === "rps") {
       const re = rps(rtp, outcome.pick, seed, roundId);
       return re.detail.house === outcome.house && re.detail.result === outcome.result;
+    }
+    if (game === "keno") {
+      const re = keno(rtp, outcome.picks, seed, roundId);
+      return JSON.stringify(re.detail.drawn) === JSON.stringify(outcome.drawn) && JSON.stringify(re.detail.hits) === JSON.stringify(outcome.hits);
+    }
+    if (game === "scratch") {
+      const re = scratch(rtp, seed, roundId);
+      return JSON.stringify(re.detail.grid) === JSON.stringify(outcome.grid) && re.detail.win === outcome.win && re.detail.symbol === outcome.symbol;
     }
     // hilo: every dealt card must match its draw index, and every step must be consistent with those cards.
     const cards: Card[] = outcome.cards;
@@ -233,5 +241,111 @@ export function hiloOpenView(p: { roundId: string; bet: number; rtp: number; sta
     steps: s.steps,
     seedHash: s.seedHash,
     ...(p.balance !== undefined ? { balance: p.balance } : {}),
+  };
+}
+
+// ---------- Keno ----------
+// 40 numbers, the house draws 10, the player picks 1 - 10 different numbers. Draw = partial Fisher-Yates shuffle of 1..40
+// driven by createRng(seed, roundId, 0), first 10 are the draw (independent of the picks, so nothing the client sends
+// influences it). hits = picks that were drawn. P(hits = k | n picks) = C(10,k) * C(30,n-k) / C(40,n) (hypergeometric).
+//
+// Paytable (derived from the RTP, nothing hard-coded per RTP): hits >= KENO_MIN_HITS[n] pay, fewer hits pay 0. The expected
+// return R = rtp / 100 is split equally between the paying hit counts; a hit count can never carry more than
+// P(k) * KENO_MAX_MULTIPLIER (the 1000x cap), the surplus of a capped tier is shared by the remaining tiers.
+// multiplier(k) = floor2(share(k) / P(k)). So the expected return equals rtp up to cent rounding (never above it).
+export const KENO_POOL = 40;
+export const KENO_DRAWN = 10;
+export const KENO_MAX_PICKS = 10;
+export const KENO_MAX_MULTIPLIER = 1000;
+const KENO_MIN_HITS = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5] as const; // index = number of picks
+
+export const isKenoPicks = (p: unknown): p is number[] =>
+  Array.isArray(p) && p.length >= 1 && p.length <= KENO_MAX_PICKS &&
+  p.every((n) => Number.isInteger(n) && n >= 1 && n <= KENO_POOL) && new Set(p).size === p.length;
+
+const choose = (n: number, k: number): number => {
+  if (k < 0 || k > n) return 0;
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; // every step is an exact integer
+  return r;
+};
+export const kenoHitChance = (picks: number, hits: number): number =>
+  (choose(KENO_DRAWN, hits) * choose(KENO_POOL - KENO_DRAWN, picks - hits)) / choose(KENO_POOL, picks);
+
+// Multiplier for every possible hit count 0..picks (0 = no payout).
+export function kenoPaytable(rtp: number, picks: number): number[] {
+  if (!Number.isInteger(picks) || picks < 1 || picks > KENO_MAX_PICKS) throw new RangeError("picks must be 1 - 10");
+  const table = new Array<number>(picks + 1).fill(0);
+  const tiers: { hits: number; p: number; alloc: number }[] = [];
+  for (let k = KENO_MIN_HITS[picks]!; k <= picks; k++) tiers.push({ hits: k, p: kenoHitChance(picks, k), alloc: 0 });
+  let left = rtp / 100;
+  let open = tiers;
+  while (open.length && left > 1e-12) {
+    const each = left / open.length;
+    const still: typeof tiers = [];
+    let capped = false;
+    for (const t of open) {
+      const room = t.p * KENO_MAX_MULTIPLIER - t.alloc;
+      if (each >= room) { t.alloc += room; left -= room; capped = true; } else still.push(t);
+    }
+    if (!capped) { for (const t of open) t.alloc += each; break; }
+    open = still;
+  }
+  for (const t of tiers) table[t.hits] = Math.min(KENO_MAX_MULTIPLIER, floor2(t.alloc / t.p));
+  return table;
+}
+// Expected return of one pick count (0..1 scale), for tests and the odds endpoint.
+export const kenoExpectedReturn = (rtp: number, picks: number): number =>
+  kenoPaytable(rtp, picks).reduce((s, m, k) => s + m * kenoHitChance(picks, k), 0);
+
+export function keno(rtp: number, picks: number[], seed: string, roundId: string) {
+  if (!isKenoPicks(picks)) throw new RangeError("pick 1 - 10 different numbers from 1 - 40");
+  const pool = Array.from({ length: KENO_POOL }, (_, i) => i + 1);
+  createRng(seed, roundId, 0).shuffle(pool);
+  const drawn = pool.slice(0, KENO_DRAWN).sort((x, y) => x - y);
+  const sorted = [...picks].sort((x, y) => x - y);
+  const hits = sorted.filter((n) => drawn.includes(n));
+  const multiplier = kenoPaytable(rtp, sorted.length)[hits.length] ?? 0;
+  return { multiplier, detail: { picks: sorted, drawn, hits, hitCount: hits.length } };
+}
+
+// ---------- Scratch ----------
+// A 3 x 3 card. Three equal symbols win that symbol's prize, otherwise the card loses. The prizes are fixed (so the page can
+// show the prize list); the RTP only changes how often each prize is won:  P(tier i) = c * w_i  with
+// c = (rtp / 100) / sum(w_i * prize_i)  =>  the expected return is exactly rtp for every RTP up to 100.
+// One uniform u = createRng(seed, roundId, 0).next() picks the tier (or a loss). The grid is cosmetic but derived from the
+// seed too (nonce 1): a winning card shows exactly three of the prize symbol and no other symbol more than twice, a
+// losing card shows no symbol more than twice.
+export const SCRATCH_SYMBOLS = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
+export const SCRATCH_PRIZES = [2, 5, 10, 50, 200, 1000] as const;
+const SCRATCH_WEIGHTS = [1000, 300, 100, 20, 4, 0.5] as const;
+export const SCRATCH_CELLS = 9;
+
+export function scratchChances(rtp: number): number[] {
+  const c = rtp / 100 / SCRATCH_WEIGHTS.reduce((s, w, i) => s + w * SCRATCH_PRIZES[i]!, 0);
+  return SCRATCH_WEIGHTS.map((w) => c * w);
+}
+// -1 = no prize.
+export function scratchTier(rtp: number, u: number): number {
+  let acc = 0;
+  const p = scratchChances(rtp);
+  for (let i = 0; i < p.length; i++) { acc += p[i]!; if (u < acc) return i; }
+  return -1;
+}
+export function scratchGrid(seed: string, roundId: string, tier: number): string[] {
+  const rng = createRng(seed, roundId, 1);
+  const pool: number[] = [];
+  for (let s = 0; s < SCRATCH_SYMBOLS.length; s++) if (s !== tier) pool.push(s, s); // every other symbol at most twice
+  rng.shuffle(pool);
+  const cells = tier >= 0 ? [tier, tier, tier, ...pool.slice(0, SCRATCH_CELLS - 3)] : pool.slice(0, SCRATCH_CELLS);
+  rng.shuffle(cells);
+  return cells.map((i) => SCRATCH_SYMBOLS[i]!);
+}
+export function scratch(rtp: number, seed: string, roundId: string) {
+  const tier = scratchTier(rtp, createRng(seed, roundId, 0).next());
+  const win = tier >= 0;
+  return {
+    multiplier: win ? SCRATCH_PRIZES[tier]! : 0,
+    detail: { grid: scratchGrid(seed, roundId, tier), win, symbol: win ? SCRATCH_SYMBOLS[tier]! : null },
   };
 }
