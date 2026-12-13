@@ -20,6 +20,7 @@ import {
 } from "../../ui";
 import AgentCoinDeskPanel from "../../admin/AgentDashboard";
 import { AgentCoinsPanel } from "../AgentCoinsPanel";
+import AgentCoinCycle from "../AgentCoinCycle";
 import dynamic from "next/dynamic";
 
 const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
@@ -62,7 +63,7 @@ const L = {
 export default function AgentDashboard() {
   const { t, lang } = useLang();
   const l = L[lang];
-  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk">("queue");
+  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk" | "agentcoin">("queue");
   const [q, setQ] = useState<any>(null);
   const [methods, setMethods] = useState<any[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
@@ -186,10 +187,13 @@ export default function AgentDashboard() {
         <button type="button" className={"tab" + (tab === "coindesk" ? " on" : "")} onClick={() => setTab("coindesk")}>
           {lang === "en" ? "Coin Desk" : "የሳንቲም ጠረጴዛ"}
         </button>
+        <button type="button" className={"tab" + (tab === "agentcoin" ? " on" : "")} onClick={() => setTab("agentcoin")}>
+          {lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"}
+        </button>
       </div>
 
       {msg && <StatusNotice tone={msg.ok ? "emerald" : "coral"} message={msg.text} />}
-      {!q && tab !== "coindesk" && <LoadingState message={t("loading")} />}
+      {!q && tab !== "coindesk" && tab !== "agentcoin" && <LoadingState message={t("loading")} />}
 
       {q && tab === "queue" && (
         <>
@@ -437,6 +441,8 @@ export default function AgentDashboard() {
           </div>
         </>
       )}
+
+      {tab === "agentcoin" && <AgentCoinCycle />}
 
       {tab === "coindesk" && (
         <>
