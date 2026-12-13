@@ -28,6 +28,8 @@ const GAMES = [
   ["limbo", "📈", "tone-emerald"],
   ["hilo", "🃏", "tone-violet"],
   ["rps", "✊", "tone-gold"],
+  ["keno", "🎱", "tone-cyan"],
+  ["scratch", "🎟️", "tone-coral"],
 ] as const;
 
 const L = {

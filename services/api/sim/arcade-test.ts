@@ -238,5 +238,112 @@ ok("hilo multiplier chains multiplicatively", A.hiloMultiplier(85, [6, 6]) === M
   ok("hilo open view never contains the seed", !JSON.stringify(A.hiloOpenView({ roundId: id, bet: 10, rtp, state: { seed, seedHash: "h", cards: [cards[0]!], chain: [], steps: [], skips: 0 } })).includes(seed));
 }
 
+// ---------------- Keno ----------------
+{
+  ok("keno picks validation accepts 1..10 different numbers from 1..40",
+    A.isKenoPicks([1]) && A.isKenoPicks([40, 1, 20]) && A.isKenoPicks([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+  ok("keno picks validation rejects empty / 11 picks / duplicates / 0 / 41 / 1.5 / non-numbers",
+    !A.isKenoPicks([]) && !A.isKenoPicks([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) && !A.isKenoPicks([5, 5]) && !A.isKenoPicks([0]) &&
+    !A.isKenoPicks([41]) && !A.isKenoPicks([1.5]) && !A.isKenoPicks(["1"] as any) && !A.isKenoPicks("12" as any) && !A.isKenoPicks(null as any));
+  let sumOk = true;
+  for (let n = 1; n <= 10; n++) { let s = 0; for (let k = 0; k <= n; k++) s += A.kenoHitChance(n, k); if (!near(s, 1, 1e-12)) sumOk = false; }
+  ok("keno hit chances sum to 1 for every pick count", sumOk);
+
+  let erOk = true, worst = 0;
+  for (const rtp of [50, 85, 96.67, 100]) for (let n = 1; n <= 10; n++) {
+    const er = A.kenoExpectedReturn(rtp, n);
+    worst = Math.max(worst, rtp / 100 - er);
+    if (er > rtp / 100 + 1e-9 || er < rtp / 100 - 0.004) erOk = false;
+  }
+  ok("keno expected return is never above the RTP and within 0.4% of it (all pick counts, RTP 50 / 85 / 96.67 / 100)", erOk, `worst shortfall ${worst.toFixed(4)}`);
+
+  let shapeOk = true;
+  for (let n = 1; n <= 10; n++) {
+    const t = A.kenoPaytable(85, n);
+    const paying = t.filter((m) => m > 0);
+    if (!paying.length || Math.min(...paying) < 1.1 || Math.max(...t) > A.KENO_MAX_MULTIPLIER) shapeOk = false;
+    for (let k = 1; k <= n; k++) if (t[k]! < t[k - 1]!) shapeOk = false; // more hits never pay less
+  }
+  ok("keno at RTP 85: every paying hit count pays 1.10x or more, at most 1000x, and more hits never pay less", shapeOk);
+
+  const seed = createRoundSeed().seed, id = randomUUID();
+  const a = A.keno(85, [3, 1, 2], seed, id), b = A.keno(85, [40, 39], seed, id);
+  ok("keno draw is 10 different sorted numbers from 1..40", a.detail.drawn.length === 10 && new Set(a.detail.drawn).size === 10 &&
+    a.detail.drawn.every((n, i, arr) => n >= 1 && n <= 40 && (i === 0 || arr[i - 1]! < n)));
+  ok("keno draw does not depend on the picks (same seed, same draw)", JSON.stringify(a.detail.drawn) === JSON.stringify(b.detail.drawn));
+  ok("keno hits are exactly the picks that were drawn; picks are returned sorted",
+    JSON.stringify(a.detail.picks) === "[1,2,3]" && a.detail.hits.every((n) => a.detail.drawn.includes(n) && a.detail.picks.includes(n)) &&
+    a.detail.hitCount === a.detail.picks.filter((n) => a.detail.drawn.includes(n)).length);
+  ok("keno rejects invalid picks", (() => { try { A.keno(85, [1, 1], seed, id); return false; } catch { return true; } })());
+
+  // Monte Carlo: 3 picks (pays on 2 and 3 hits)
+  const N = 600_000, picks = [4, 17, 33];
+  let paid = 0;
+  for (let i = 0; i < N; i++) paid += A.keno(85, picks, createRoundSeed().seed, "mc").multiplier;
+  ok("keno Monte Carlo RTP (3 picks, 600k rounds) is close to 85%", near(paid / N, 0.85, 0.02), `${(paid / N * 100).toFixed(2)}%`);
+
+  const out = a.detail, proof = A.signArcadeProof(seed, id, "keno", out, 85);
+  ok("keno proof verifies after a jsonb round trip", A.verifyArcadeProof(proof, "keno", jsonbRoundTrip(out)));
+  ok("keno recompute accepts the real outcome", A.recomputeArcade("keno", seed, id, 85, jsonbRoundTrip(out)));
+  ok("keno recompute rejects a changed draw", !A.recomputeArcade("keno", seed, id, 85, { ...out, drawn: [...out.drawn.slice(1), out.drawn[0] === 40 ? 39 : 40] }));
+  ok("keno recompute rejects forged hits", !A.recomputeArcade("keno", seed, id, 85, { ...out, hits: out.hits.length ? [] : [out.picks[0]!], hitCount: out.hits.length ? 0 : 1 }));
+  ok("keno proof rejects a tampered outcome", !A.verifyArcadeProof(proof, "keno", { ...out, hitCount: out.hitCount + 1 }));
+  ok("keno is an arcade game", A.isArcadeGame("keno") && A.isArcadeGame("scratch"));
+}
+
+// ---------------- Scratch ----------------
+{
+  let erOk = true, sumOk = true;
+  for (const rtp of [50, 60, 85, 96.67, 100]) {
+    const p = A.scratchChances(rtp);
+    if (!near(p.reduce((s, x, i) => s + x * A.SCRATCH_PRIZES[i]!, 0), rtp / 100, 1e-12)) erOk = false;
+    if (!(p.reduce((s, x) => s + x, 0) < 1) || p.some((x) => !(x > 0))) sumOk = false;
+  }
+  ok("scratch expected return equals the RTP exactly (RTP 50 / 60 / 85 / 96.67 / 100)", erOk);
+  ok("scratch chances are positive and add up to less than 1", sumOk);
+  ok("scratch tier boundaries: u=0 is the smallest prize, u near 1 is no prize, just below the total is the biggest prize",
+    A.scratchTier(85, 0) === 0 && A.scratchTier(85, 0.999999) === -1 &&
+    A.scratchTier(85, A.scratchChances(85).reduce((s, x) => s + x, 0) - 1e-9) === A.SCRATCH_PRIZES.length - 1);
+
+  let gridOk = true;
+  const count = (g: string[]) => { const m: Record<string, number> = {}; for (const s of g) m[s] = (m[s] ?? 0) + 1; return m; };
+  for (let tier = -1; tier < A.SCRATCH_PRIZES.length; tier++) for (let i = 0; i < 300; i++) {
+    const g = A.scratchGrid(createRoundSeed().seed, "g" + i, tier), m = count(g);
+    if (g.length !== 9 || g.some((s) => !(A.SCRATCH_SYMBOLS as readonly string[]).includes(s))) gridOk = false;
+    const triples = Object.entries(m).filter(([, c]) => c >= 3);
+    if (tier < 0 ? triples.length !== 0 : triples.length !== 1 || triples[0]![0] !== A.SCRATCH_SYMBOLS[tier] || triples[0]![1] !== 3) gridOk = false;
+    if (Object.values(m).some((c) => c > 3)) gridOk = false;
+  }
+  ok("scratch card: winning card has exactly three of the prize symbol and no other triple; losing card has no triple (2100 cards)", gridOk);
+
+  const N = 400_000, hits = new Array(A.SCRATCH_PRIZES.length).fill(0);
+  let paid = 0, wins = 0;
+  for (let i = 0; i < N; i++) {
+    const r = A.scratch(85, createRoundSeed().seed, "mc");
+    paid += r.multiplier;
+    if (r.detail.win) { wins++; hits[A.SCRATCH_SYMBOLS.indexOf(r.detail.symbol as any)]++; }
+  }
+  const exp = A.scratchChances(85);
+  ok("scratch Monte Carlo RTP (400k cards) is close to 85%", near(paid / N, 0.85, 0.07), `${(paid / N * 100).toFixed(2)}%`);
+  ok("scratch Monte Carlo win rate matches the chances", near(wins / N, exp.reduce((s, x) => s + x, 0), 0.005), `${(wins / N * 100).toFixed(2)}%`);
+  ok("scratch smallest prize frequency matches its chance", near(hits[0] / N, exp[0]!, 0.004), `${(hits[0] / N * 100).toFixed(2)}%`);
+
+  const seed = createRoundSeed().seed, id = randomUUID();
+  const lose = (() => { for (let i = 0; i < 1000; i++) { const r = A.scratch(85, seed, "l" + i); if (!r.detail.win) return { id: "l" + i, r }; } throw new Error("no losing card"); })();
+  const won = (() => { for (let i = 0; i < 200_000; i++) { const r = A.scratch(85, seed, "w" + i); if (r.detail.win) return { id: "w" + i, r }; } throw new Error("no winning card"); })();
+  ok("scratch is deterministic for a seed + round id", JSON.stringify(A.scratch(85, seed, lose.id)) === JSON.stringify(lose.r));
+  ok("scratch winning card pays the multiplier of its symbol, losing card pays 0",
+    won.r.multiplier === A.SCRATCH_PRIZES[A.SCRATCH_SYMBOLS.indexOf(won.r.detail.symbol as any)] && lose.r.multiplier === 0 && lose.r.detail.symbol === null);
+  for (const [label, c] of [["losing", lose], ["winning", won]] as const) {
+    const proof = A.signArcadeProof(seed, c.id, "scratch", c.r.detail, 85);
+    ok(`scratch ${label} card: proof verifies after a jsonb round trip`, A.verifyArcadeProof(proof, "scratch", jsonbRoundTrip(c.r.detail)));
+    ok(`scratch ${label} card: recompute accepts the real outcome`, A.recomputeArcade("scratch", seed, c.id, 85, jsonbRoundTrip(c.r.detail)));
+    ok(`scratch ${label} card: recompute rejects a flipped win flag`, !A.recomputeArcade("scratch", seed, c.id, 85, { ...c.r.detail, win: !c.r.detail.win }));
+    const g = [...c.r.detail.grid]; g[0] = g[0] === "s1" ? "s2" : "s1";
+    ok(`scratch ${label} card: recompute rejects a changed cell`, !A.recomputeArcade("scratch", seed, c.id, 85, { ...c.r.detail, grid: g }));
+    ok(`scratch ${label} card: proof rejects a tampered outcome`, !A.verifyArcadeProof(proof, "scratch", { ...c.r.detail, win: !c.r.detail.win }));
+  }
+}
+
 console.log(fails ? `\n${fails} FAILED` : "\nall arcade checks passed");
 process.exit(fails ? 1 : 0);

@@ -124,8 +124,8 @@ gamesRouter.post("/mines/pick", async (req, res) => {
 gamesRouter.post("/mines/cashout", async (req, res) => res.json(await G.minesCashout(uid(req), roundId.parse(req.body).roundId)));
 
 // ---------------------------------------------------------------------------------------------
-// Arcade games: Limbo, Hi-Lo, Rock Paper Scissors. All randomness, odds and payouts are decided on the server.
-// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps".
+// Arcade games: Limbo, Hi-Lo, Rock Paper Scissors, Keno, Scratch. All randomness, odds and payouts are decided on the server.
+// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch".
 // ---------------------------------------------------------------------------------------------
 
 // Read-only quote data (settings only, no wallet access). Cached like the dice odds.
@@ -164,6 +164,41 @@ gamesRouter.post("/rps", async (req, res) => {
   res.json(await AG.playRps(uid(req), b.amount, b.pick, b.idempotencyKey));
 });
 
+// Keno: pick 1 - 10 different numbers from 1 - 40, the server draws 10. The paytable depends on how many numbers were picked.
+const kenoPicks = z.array(z.number().int().min(1).max(A.KENO_POOL)).min(1).max(A.KENO_MAX_PICKS)
+  .refine((p) => new Set(p).size === p.length, "Pick different numbers");
+gamesRouter.get("/keno/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("keno");
+  const tables: Record<string, { hits: number; multiplier: number; chance: number }[]> = {};
+  for (let n = 1; n <= A.KENO_MAX_PICKS; n++) {
+    const t = A.kenoPaytable(rtp, n);
+    tables[String(n)] = t.map((multiplier, hits) => ({ hits, multiplier, chance: A.kenoHitChance(n, hits) * 100 }));
+  }
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ pool: A.KENO_POOL, drawn: A.KENO_DRAWN, maxPicks: A.KENO_MAX_PICKS, tables, ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/keno", async (req, res) => {
+  const b = z.object({ amount, picks: kenoPicks, idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.playKeno(uid(req), b.amount, b.picks, b.idempotencyKey));
+});
+
+// Scratch: a 3 x 3 card, three equal symbols win that symbol's prize. The prize list is fixed, only the win chances follow the RTP.
+gamesRouter.get("/scratch/odds", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("scratch");
+  const chances = A.scratchChances(rtp);
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({
+    cells: A.SCRATCH_CELLS,
+    prizes: A.SCRATCH_SYMBOLS.map((symbol, i) => ({ symbol, multiplier: A.SCRATCH_PRIZES[i], chance: chances[i]! * 100 })),
+    winChance: chances.reduce((s, c) => s + c, 0) * 100,
+    ...(maxPayout !== undefined ? { maxPayout } : {}),
+  });
+});
+gamesRouter.post("/scratch", async (req, res) => {
+  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.playScratch(uid(req), b.amount, b.idempotencyKey));
+});
+
 // Hi-Lo: start deals the first card. guess = higher | lower | equal | skip. cashout settles at the current multiplier.
 // An unfinished round shows up in GET /games/active so the page can continue after a reload.
 gamesRouter.post("/hilo/start", async (req, res) => {
@@ -179,7 +214,7 @@ gamesRouter.post("/hilo/cashout", async (req, res) => {
   res.json(await AG.hiloCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps round from its revealed seed and checks the HMAC proof.
+// Re-derives a finished mines / limbo / hilo / rps / keno / scratch round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
   res.json(await AG.verifyArcadeRound(uid(req), id));

@@ -1,4 +1,4 @@
-// Server-authoritative play for Limbo, Hi-Lo and Rock Paper Scissors.
+// Server-authoritative play for Limbo, Hi-Lo, Rock Paper Scissors, Keno and Scratch.
 //
 // Every bet runs in ONE PostgreSQL transaction and always in the same lock order: wallet row first, then game round.
 //   debit (ledger 'bet' = wagered turnover)  ->  server-side draw  ->  credit (ledger 'win')  ->  settle round row.
@@ -17,10 +17,10 @@ const keyConflict = () =>
   new HttpError(409, "This request key was already used for a different bet", "IDEMPOTENCY_CONFLICT");
 
 // =====================================================================================
-// Instant games: Limbo and Rock Paper Scissors
+// Instant games: Limbo, Rock Paper Scissors, Keno and Scratch
 // =====================================================================================
-type InstantGame = "limbo" | "rps";
-type InstantParams = { target: number } | { pick: A.RpsPick };
+type InstantGame = "limbo" | "rps" | "keno" | "scratch";
+type InstantParams = { target: number } | { pick: A.RpsPick } | { picks: number[] } | Record<string, never>;
 type Draw = (rtp: number, seed: string, roundId: string) => { multiplier: number; detail: Record<string, unknown> };
 
 // The stored result of an earlier request with the same idempotency key. Never charges again.
@@ -107,6 +107,17 @@ export const playRps = async (userId: string, amount: number, pick: A.RpsPick, i
   if (!A.isRpsPick(pick)) throw new HttpError(400, "Pick rock, paper or scissors");
   return runInstant(userId, "rps", amount, { pick }, (rtp, seed, id) => A.rps(rtp, pick, seed, id), idempotencyKey);
 };
+
+// Keno: the player sends 1 - 10 different numbers from 1 - 40; the server draws 10 numbers and pays by hit count.
+export const playKeno = async (userId: string, amount: number, picks: number[], idempotencyKey?: string) => {
+  if (!A.isKenoPicks(picks)) throw new HttpError(400, "Pick 1 to 10 different numbers from 1 to 40");
+  const sorted = [...picks].sort((x, y) => x - y); // same picks in any order = same request
+  return runInstant(userId, "keno", amount, { picks: sorted }, (rtp, seed, id) => A.keno(rtp, sorted, seed, id), idempotencyKey);
+};
+
+// Scratch: no player input besides the bet; the server decides the card.
+export const playScratch = async (userId: string, amount: number, idempotencyKey?: string) =>
+  runInstant(userId, "scratch", amount, {}, (rtp, seed, id) => A.scratch(rtp, seed, id), idempotencyKey);
 
 // =====================================================================================
 // Hi-Lo (multi-step round: start -> guess / skip ... -> cash out or lose)
@@ -286,7 +297,7 @@ export async function hiloExpire(c: PoolClient, r: any): Promise<"cashedOut" | "
 }
 
 // =====================================================================================
-// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS).
+// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch).
 // =====================================================================================
 export async function verifyArcadeRound(userId: string, roundId: string) {
   const q = await pool.query(
@@ -297,7 +308,7 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   const r = q.rows[0];
   const isMines = r.game_id === "mines";
   if (!isMines && !A.isArcadeGame(r.game_id)) {
-    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo and rps. Other games return their proof in the round response.");
+    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno and scratch. Other games return their proof in the round response.");
   }
   if (r.status === "open" || !r.round_proof) throw new HttpError(400, "The seed is revealed when the round finishes");
   const proof = r.round_proof as E.RoundProof;

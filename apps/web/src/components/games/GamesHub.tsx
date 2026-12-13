@@ -36,6 +36,8 @@ const MinesGame = dynamic(() => import("./MinesGame"), { ssr: false, loading: Ga
 const LimboGame = dynamic(() => import("./LimboGame"), { ssr: false, loading: GameLoading });
 const HiLoGame = dynamic(() => import("./HiLoGame"), { ssr: false, loading: GameLoading });
 const RpsGame = dynamic(() => import("./RpsGame"), { ssr: false, loading: GameLoading });
+const KenoGame = dynamic(() => import("./KenoGame"), { ssr: false, loading: GameLoading });
+const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
 const GAMES = [
@@ -49,6 +51,8 @@ const GAMES = [
   ["limbo", "📈"],
   ["hilo", "🃏"],
   ["rps", "✊"],
+  ["keno", "🎱"],
+  ["scratch", "🎟️"],
 ] as const;
 
 const L: Record<"en" | "am", Record<string, string>> = {
@@ -60,7 +64,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "Cashed out", crashed: "Crashed at", boom: "Boom! You hit a mine", safe: "Safe!", cleared: "All safe tiles found!",
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
-    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins",
+    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
@@ -70,7 +74,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "ተቀብለዋል", crashed: "የተከሰከሰው በ", boom: "ፈንጂ ነካችሁ!", safe: "ደህና!", cleared: "ሁሉም ደህና ሳጥኖች ተገኝተዋል!",
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
-    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች",
+    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል",
   },
 };
 
@@ -331,6 +335,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "plinko") return `${l.slot} ${Number(o.slot) + 1}: ${o.multiplier}x`;
     if (o.game === "limbo") return `${l.rolled} ${Number(o.roll).toFixed(2)}x · ${Number(o.target).toFixed(2)}x`;
     if (o.game === "rps") return `${o.pick} vs ${o.house}`;
+    if (o.game === "keno") return `${l.hitsLbl}: ${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
@@ -430,6 +435,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         )}
         {game === "limbo" && <LimboGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "rps" && <RpsGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "keno" && <KenoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "scratch" && <ScratchGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "hilo" && (
           <HiLoGame
             amount={amount}
