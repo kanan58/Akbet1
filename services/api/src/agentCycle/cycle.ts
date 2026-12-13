@@ -13,6 +13,8 @@ import type { Pool, PoolClient } from "pg";
 import { pool, withTx } from "../db.js";
 import { HttpError } from "../lib/db.js";      // the class the central error handler understands (keeps the `code` in the response)
 import { logAdminAudit } from "../audit.js";
+import { afterCommit } from "./afterCommit.js";
+import { notifyCycleAlert } from "./alerts.js";
 import { COMMISSION_RATE, DEFAULT_CYCLE_TARGET, DEFAULT_WARNING_AT, computeIncrement, fromCents, stepCycle, toCents } from "./math.js";
 
 type Db = Pick<Pool | PoolClient, "query">;
@@ -187,6 +189,20 @@ export async function applyDepositIncrementInTx(
       beforeState: { cycleId: cyc.id, cycleNo: cyc.cycle_no, cycleAccumulated: step.before },
       afterState: { cycleAccumulated: step.after, overflow: step.overflow, depositId: p.depositId },
     });
+  }
+
+  if (step.alertNow || step.lockNow) {
+    // Telegram goes out only after this transaction commits; it never blocks or fails the deposit
+    const alert = {
+      agentId: p.agentId,
+      kind: step.lockNow ? ("locked_50k" as const) : ("warning_40k" as const),
+      cycleNo: Number(cyc.cycle_no),
+      cycleAccumulated: step.after,
+      remainingTo50k: step.remaining,
+      target: money(cyc.target),
+      warningAt: money(cyc.alert_threshold),
+    };
+    afterCommit(c, () => notifyCycleAlert(alert));
   }
 
   return {

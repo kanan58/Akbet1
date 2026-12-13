@@ -1,6 +1,8 @@
 // Pure checks (no database) for the agent coin cycle rules: exact 5% math, the 40,000 warning, the 50,000 lock.
 //   npm run test:cycle
 import { COMMISSION_RATE, computeIncrement, fromCents, incrementCents, stepCycle, toCents } from "../src/agentCycle/math.ts";
+import { afterCommit, dropAfterCommit, runAfterCommit } from "../src/agentCycle/afterCommit.ts";
+import { adminAlertText, agentAlertText, type CycleAlertInfo } from "../src/agentCycle/alertText.ts";
 
 let fails = 0;
 const ok = (name: string, cond: boolean) => { console.log((cond ? "PASS " : "FAIL ") + name); if (!cond) fails++; };
@@ -72,5 +74,44 @@ const base = { target: "50000.00", warningAt: "40000.00", alertAlreadyOn: false,
   ok("a deposit that jumps from 39,000 to 55,000 raises the warning AND locks, overflow 5,000", s.alertNow && s.lockNow && s.remaining === "0.00" && s.overflow === "5000.00");
 }
 ok("a locked cycle refuses another increment", throws(() => stepCycle({ ...base, before: "50000.00", increment: "1.00", alreadyLocked: true })));
+
+// ---------- Telegram alert texts ----------
+{
+  const base: CycleAlertInfo = { kind: "warning_40k", agentName: "Abebe K.", cycleNo: 3, cycleAccumulated: "40000.00", remainingTo50k: "10000.00", target: "50000.00", warningAt: "40000.00" };
+  const w = agentAlertText(base), wa = adminAlertText(base);
+  ok("agent warning text has cycle, total and remaining", w.includes("#3") && w.includes("40000.00") && w.includes("10000.00") && !w.includes("undefined"));
+  ok("admin warning text names the agent", wa.includes("Abebe K.") && wa.includes("40000.00") && wa !== w);
+  const l = agentAlertText({ ...base, kind: "locked_50k", cycleAccumulated: "50000.00", remainingTo50k: "0.00" }), la = adminAlertText({ ...base, kind: "locked_50k", cycleAccumulated: "50000.00", remainingTo50k: "0.00" });
+  ok("agent lock text says deposits are blocked until a Super Admin settles", l.includes("50000.00") && /Super Admin settles/.test(l));
+  ok("admin lock text says the agent is locked", /locked/.test(la) && la.includes("Abebe K."));
+  ok("agent name is cleaned: control characters removed, 60 characters at most", !/[\n\r\t]/.test(adminAlertText({ ...base, agentName: "Bad\nName\t" + "x".repeat(200) })) && adminAlertText({ ...base, agentName: "x".repeat(200) }).split(" ")[1].length <= 60);
+  ok("missing agent name falls back to 'An agent'", adminAlertText({ ...base, agentName: null }).includes("An agent"));
+}
+
+// ---------- after-commit jobs (the Telegram hook runs only after COMMIT, never after a rollback) ----------
+{
+  const log: string[] = [];
+  const committed = {} as any, rolledBack = {} as any, failing = {} as any;
+  afterCommit(committed, () => { log.push("committed-1"); });
+  afterCommit(committed, async () => { log.push("committed-2"); });
+  afterCommit(rolledBack, () => { log.push("rolled-back"); });
+  afterCommit(failing, () => { throw new Error("telegram down"); });
+  afterCommit(failing, () => { log.push("after-failure"); });
+  ok("nothing runs before commit", log.length === 0);
+  dropAfterCommit(rolledBack);                       // withTx() on rollback
+  runAfterCommit(committed);                         // withTx() after COMMIT
+  runAfterCommit(rolledBack);                        // nothing left to run
+  const origWarn = console.warn; let warned = 0; console.warn = () => { warned++; };
+  runAfterCommit(failing);
+  ok("runAfterCommit returns at once (jobs are detached)", log.length === 0);
+  await new Promise((r) => setTimeout(r, 30));
+  console.warn = origWarn;
+  ok("committed jobs ran", log.includes("committed-1") && log.includes("committed-2"));
+  ok("jobs of a rolled-back transaction never ran", !log.includes("rolled-back"));
+  ok("a failing job is logged, does not throw, and does not stop the next job", warned === 1 && log.includes("after-failure"));
+  runAfterCommit(committed);
+  await new Promise((r) => setTimeout(r, 10));
+  ok("jobs run only once", log.filter((x) => x === "committed-1").length === 1);
+}
 
 process.exit(fails ? 1 : 0);
