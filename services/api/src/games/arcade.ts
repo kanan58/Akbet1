@@ -45,6 +45,15 @@ export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string,
       return re.detail.house === outcome.house && re.detail.result === outcome.result;
     }
     if (game === "keno") {
+      if (outcome.risk !== undefined) {
+        // 20-draw round (Classic / Low / High): the draw, the hits AND the paytable multiplier must all be what the seed and the rtp give.
+        const re = kenoV2(rtp, outcome.picks, outcome.risk, seed, roundId);
+        const d = re.detail;
+        return JSON.stringify(d.picks) === JSON.stringify(outcome.picks) && d.risk === outcome.risk &&
+          JSON.stringify(d.drawn) === JSON.stringify(outcome.drawn) && JSON.stringify(d.hits) === JSON.stringify(outcome.hits) &&
+          d.hitCount === outcome.hitCount && re.multiplier === outcome.multiplier;
+      }
+      // Rounds played before risk levels existed (10 numbers drawn, one paytable) are still verified the old way.
       const re = keno(rtp, outcome.picks, seed, roundId);
       return JSON.stringify(re.detail.drawn) === JSON.stringify(outcome.drawn) && JSON.stringify(re.detail.hits) === JSON.stringify(outcome.hits);
     }
@@ -307,6 +316,73 @@ export function keno(rtp: number, picks: number[], seed: string, roundId: string
   const hits = sorted.filter((n) => drawn.includes(n));
   const multiplier = kenoPaytable(rtp, sorted.length)[hits.length] ?? 0;
   return { multiplier, detail: { picks: sorted, drawn, hits, hitCount: hits.length } };
+}
+
+// ---------- Keno with risk levels (20 numbers drawn) ----------
+// Same 40-number pool and 1 - 10 picks, but the house draws 20 numbers and the player chooses a risk level: classic, low or high.
+// Draw = partial Fisher-Yates shuffle of 1..40 driven by createRng(seed, roundId, 0), first 20 are the draw. It never depends
+// on the picks or the risk, so nothing the client sends influences it. P(hits = k | n picks) = C(20,k) * C(20,n-k) / C(40,n).
+//
+// Paytable for (risk, n picks), derived from the RTP, nothing hard-coded per RTP:
+//   * a hit count pays only from kenoMinHitsV2(risk, n) upwards, fewer hits pay 0;
+//   * the SHAPE is g(k) = P(max(k, mode))^-alpha (mode = most likely hit count, so g never falls as hits rise). alpha is 0.6 for
+//     low (flatter: pays more often, smaller top prize), 1 for classic (equal share of the RTP per paying hit count) and 1.4
+//     for high (steeper: pays rarely, big top prize);
+//   * multiplier(k) = scale * g(k) with ONE scale chosen so that the expected return is exactly rtp / 100. A tier that would pass
+//     KENO_MAX_MULTIPLIER is held at the cap and the scale is recomputed for the rest. Multipliers are floored to cents, so the
+//     expected return is never above the RTP and at most 0.01 below it.
+export const KENO_RISKS = ["classic", "low", "high"] as const;
+export type KenoRisk = (typeof KENO_RISKS)[number];
+export const isKenoRisk = (r: unknown): r is KenoRisk => (KENO_RISKS as readonly unknown[]).includes(r);
+export const KENO_DRAWN_V2 = 20;
+const KENO_ALPHA: Record<KenoRisk, number> = { low: 0.6, classic: 1, high: 1.4 };
+
+export const kenoHitChanceV2 = (picks: number, hits: number): number =>
+  (choose(KENO_DRAWN_V2, hits) * choose(KENO_POOL - KENO_DRAWN_V2, picks - hits)) / choose(KENO_POOL, picks);
+const kenoModeHitsV2 = (picks: number): number => Math.floor((picks + 1) / 2);
+export function kenoMinHitsV2(risk: KenoRisk, picks: number): number {
+  const half = Math.ceil(picks / 2);
+  const m = risk === "low" ? half - 1 : risk === "high" ? half + 1 : half;
+  return Math.min(picks, Math.max(1, m));
+}
+
+// Multiplier for every possible hit count 0..picks (0 = no payout).
+export function kenoPaytableV2(rtp: number, picks: number, risk: KenoRisk): number[] {
+  if (!Number.isInteger(picks) || picks < 1 || picks > KENO_MAX_PICKS) throw new RangeError("picks must be 1 - 10");
+  if (!isKenoRisk(risk)) throw new RangeError("risk must be classic, low or high");
+  const table = new Array<number>(picks + 1).fill(0);
+  const mode = kenoModeHitsV2(picks);
+  const tiers: { hits: number; p: number; g: number; m: number }[] = [];
+  for (let k = kenoMinHitsV2(risk, picks); k <= picks; k++) {
+    tiers.push({ hits: k, p: kenoHitChanceV2(picks, k), g: Math.pow(kenoHitChanceV2(picks, Math.max(k, mode)), -KENO_ALPHA[risk]), m: 0 });
+  }
+  let budget = rtp / 100;
+  let open = tiers;
+  while (open.length && budget > 1e-12) {
+    const scale = budget / open.reduce((sum, t) => sum + t.p * t.g, 0);
+    const over = open.filter((t) => scale * t.g > KENO_MAX_MULTIPLIER);
+    if (!over.length) { for (const t of open) t.m = scale * t.g; break; }
+    for (const t of over) { t.m = KENO_MAX_MULTIPLIER; budget -= t.p * t.m; }
+    open = open.filter((t) => !over.includes(t));
+  }
+  for (const t of tiers) table[t.hits] = Math.min(KENO_MAX_MULTIPLIER, floor2(t.m));
+  return table;
+}
+// Expected return of one (risk, pick count), 0..1 scale, for tests and the odds endpoint.
+export const kenoExpectedReturnV2 = (rtp: number, picks: number, risk: KenoRisk): number =>
+  kenoPaytableV2(rtp, picks, risk).reduce((sum, m, k) => sum + m * kenoHitChanceV2(picks, k), 0);
+
+export function kenoV2(rtp: number, picks: number[], risk: KenoRisk, seed: string, roundId: string) {
+  if (!isKenoPicks(picks)) throw new RangeError("pick 1 - 10 different numbers from 1 - 40");
+  if (!isKenoRisk(risk)) throw new RangeError("risk must be classic, low or high");
+  const pool = Array.from({ length: KENO_POOL }, (_, i) => i + 1);
+  createRng(seed, roundId, 0).shuffle(pool);
+  const drawn = pool.slice(0, KENO_DRAWN_V2).sort((x, y) => x - y);
+  const sorted = [...picks].sort((x, y) => x - y);
+  const hits = sorted.filter((n) => drawn.includes(n));
+  const multiplier = kenoPaytableV2(rtp, sorted.length, risk)[hits.length] ?? 0;
+  // multiplier is part of the signed outcome, so /games/verify can also check the paytable lookup, not only the draw.
+  return { multiplier, detail: { picks: sorted, risk, drawn, hits, hitCount: hits.length, multiplier } };
 }
 
 // ---------- Scratch ----------
