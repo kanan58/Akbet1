@@ -18,6 +18,7 @@ import {
 } from "../../ui";
 import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
 import { AdminAgentCoins } from "../AdminAgentCoins";
+import AdminAgentCycles from "../AdminAgentCycles";
 import dynamic from "next/dynamic";
 
 const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
@@ -585,6 +586,7 @@ export default function SuperAdminDashboard() {
   const tabs = [
     ["Overview", t("overview")],
     ["StaffSlots", lang === "en" ? "Staff Slots & Coin Requests" : "የሰራተኛ ቦታዎች እና ሳንቲም"],
+    ["AgentCoin", lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"],
     ["Users", t("users")],
     ["Coins", t("coins")],
     ["Games", t("games")],
@@ -616,6 +618,7 @@ export default function SuperAdminDashboard() {
           <AdminStaffCoinPanel />
         </>
       )}
+      {tab === "AgentCoin" && <AdminAgentCycles />}
       {tab === "Users" && <UsersAndRolesTab lang={lang} />}
       {tab === "Coins" && <CoinsTab lang={lang} />}
       {tab === "Games" && <GamesTab lang={lang} />}

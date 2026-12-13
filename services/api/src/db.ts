@@ -1,4 +1,5 @@
 import pg from "pg";
+import { dropAfterCommit, runAfterCommit } from "./agentCycle/afterCommit.js";
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) {
@@ -103,10 +104,12 @@ export async function withTx<T>(fn: (c: pg.PoolClient) => Promise<T>, opts: TxOp
     try {
       const r = await fn(c);
       await c.query("commit");
+      runAfterCommit(c);   // side effects registered with afterCommit() (Telegram alerts); detached, never throws
       c.release();
       released = true;
       return r;
     } catch (e: any) {
+      dropAfterCommit(c);
       if (isDbUnavailable(e)) {
         // Socket dropped mid-transaction or on commit: destroy broken client and never retry.
         try { c.release(e); } catch {}
