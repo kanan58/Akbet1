@@ -10,6 +10,7 @@ import type { PoolClient } from "pg";
 import { HttpError, pool } from "../db.js";
 import * as E from "./engine.js";
 import * as A from "./arcade.js";
+import { isPokerGame, verifyPokerRound } from "./poker.js";
 import { assertCanPlay } from "../rg/rg.js";
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, finish, lockWallet, lockRound } from "./core.js";
 
@@ -303,7 +304,7 @@ export async function hiloExpire(c: PoolClient, r: any): Promise<"cashedOut" | "
 }
 
 // =====================================================================================
-// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch).
+// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch, both poker games).
 // =====================================================================================
 export async function verifyArcadeRound(userId: string, roundId: string) {
   const q = await pool.query(
@@ -313,11 +314,13 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   if (!q.rowCount) throw new HttpError(404, "Round not found");
   const r = q.rows[0];
   const isMines = r.game_id === "mines";
-  if (!isMines && !A.isArcadeGame(r.game_id)) {
-    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno and scratch. Other games return their proof in the round response.");
+  if (!isMines && !isPokerGame(r.game_id) && !A.isArcadeGame(r.game_id)) {
+    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
   }
   if (r.status === "open" || !r.round_proof) throw new HttpError(400, "The seed is revealed when the round finishes");
   const proof = r.round_proof as E.RoundProof;
+
+  if (isPokerGame(r.game_id)) return verifyPokerRound(r);
 
   if (isMines) {
     const proofValid = E.verifyRoundProof(proof, "mines", A.minesProofOutcome(r.result));
@@ -332,11 +335,15 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
 
   const proofValid = A.verifyArcadeProof(proof, r.game_id, r.result);
   const outcomeRecomputed = A.recomputeArcade(r.game_id, proof.seed, roundId, Number(r.rtp_used), r.result);
-  // Keno: the stored multiplier must be the paytable entry for the outcome, and the payout can never exceed bet x multiplier
-  // (it may be lower: the published max win caps it). null = not checked for this game.
+  // Keno and Scratch: the stored multiplier must be the paytable / prize entry for the outcome, and the payout can never exceed
+  // bet x multiplier (it may be lower: the published max win caps it). null = not checked for this game.
   let payoutConsistent: boolean | null = null;
   if (r.game_id === "keno") {
     const expected = A.kenoStoredMultiplier(Number(r.rtp_used), r.result);
+    payoutConsistent = expected !== null && Math.abs(Number(r.multiplier) - expected) < 1e-9 &&
+      Number(r.payout) <= money(Number(r.bet) * expected) + 0.005;
+  } else if (r.game_id === "scratch") {
+    const expected = A.scratchStoredMultiplier(r.result);
     payoutConsistent = expected !== null && Math.abs(Number(r.multiplier) - expected) < 1e-9 &&
       Number(r.payout) <= money(Number(r.bet) * expected) + 0.005;
   }
@@ -347,7 +354,7 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
     verified: proofValid && outcomeRecomputed && payoutConsistent !== false,
     proofValid,          // seedHash = sha256(seed) and the HMAC over the canonical outcome match
     outcomeRecomputed,   // every random value in the outcome is what the revealed seed produces
-    payoutConsistent,    // keno only: stored multiplier / payout agree with the outcome and the paytable
+    payoutConsistent,    // keno and scratch: stored multiplier / payout agree with the outcome and the paytable
     proof,
     outcome: r.result,
   };

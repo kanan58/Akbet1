@@ -18,6 +18,7 @@ import { agentRouter as newAgentRouter } from "./routes/agent.js";
 import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
+import { profileRouter } from "./routes/profile.js";
 import { expireStaleRounds } from "./games/play.js";
 import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
 import { normalizeEmail } from "./authGate.js";
@@ -144,6 +145,7 @@ const perUser = (limit: number) => rateLimit({
 });
 
 app.get("/me", (req, res) => res.json({ ...req.user, simulationMode: runtimeMode.simulationMode }));
+app.use("/me", perUser(30), profileRouter);   // GET/PATCH /me/profile, POST /me/change-password (all roles)
 
 app.use("/wallet", walletRouter);
 

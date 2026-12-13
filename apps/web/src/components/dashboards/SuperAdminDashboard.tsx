@@ -4,7 +4,6 @@ import { api } from "../../lib/firebase";
 import {
   Badge,
   EmptyState,
-  LangSwitch,
   LoadingState,
   MiniBarChart,
   Stat,
@@ -12,7 +11,6 @@ import {
   Table,
   ThemeSwitch,
   fmt,
-  logout,
   newKey,
   post,
   put,
@@ -20,6 +18,9 @@ import {
 } from "../../ui";
 import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
 import { AdminAgentCoins } from "../AdminAgentCoins";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const useLoad = (path: string, deps: any[] = []) => {
   const [d, setD] = useState<any>(null);
@@ -600,8 +601,7 @@ export default function SuperAdminDashboard() {
         <h1>{t("superAdminDash")}</h1>
         <div className="row-wrap">
           <ThemeSwitch />
-          <LangSwitch />
-          <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
       <div className="tabs">

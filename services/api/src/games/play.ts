@@ -6,6 +6,8 @@ import { assertCanPlay } from "../rg/rg.js";
 
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, lockOpenRound, finish, lockWallet } from "./core.js";
 import { hiloResume, hiloExpire } from "./arcadePlay.js";
+import { pokerOpenView, pokerExpire } from "./pokerPlay.js";
+import { isPokerGame } from "./poker.js";
 import { minesLayout } from "./arcade.js";
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
@@ -383,6 +385,8 @@ export async function activeRounds(userId: string) {
       });
     } else if (r.game_id === "hilo") {
       out.push(hiloResume(r));
+    } else if (isPokerGame(r.game_id)) {
+      out.push(pokerOpenView({ roundId: r.id, game: r.game_id, rtp: Number(r.rtp_used), state: r.state }));
     }
   }
   return out;
@@ -413,15 +417,16 @@ export async function recentHistory(userId: string, limit = 20) {
 }
 
 /**
- * Closes rounds a player walked away from. Only Mines, Crash and Hi-Lo can stay open (other games settle at once).
+ * Closes rounds a player walked away from. Only Mines, Crash, Hi-Lo and the two poker games can stay open.
  *  - Crash:  the crash point passed long ago, so the round is lost (same rule used when a new round is started).
  *  - Mines with at least one safe pick: cashed out at the multiplier reached so far.
  *  - Mines with no picks: the bet is refunded (as a 'refund', not counted as wagered), because the player never actually played.
+ *  - Three Card Poker: folded (cards were seen). Pai Gow Poker: set the house way.
  *  - Hi-Lo: cashed out at the multiplier reached, or refunded the same way if no guess was ever won.
  * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
  */
 export async function expireStaleRounds(hours = 24, batch = 200) {
-  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0 };
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0, pokerSettled: 0 };
   const stale = await pool.query(
     `select id from game_rounds
      where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
@@ -457,6 +462,9 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
       } else if (r.game_id === "hilo") {
         if ((await hiloExpire(c, r)) === "cashedOut") out.hiloCashedOut++;
         else out.hiloRefunded++;
+      } else if (isPokerGame(r.game_id)) {
+        await pokerExpire(c, r);
+        out.pokerSettled++;
       } else {
         return;
       }
