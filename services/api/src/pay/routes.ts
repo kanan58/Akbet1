@@ -6,6 +6,7 @@ import { verifySmsWebhookAuth } from "./sms.js";
 import { requireRole } from "../auth.js";
 import { logAdminAudit } from "../audit.js";
 import { issueCoins } from "../ledger.js";
+import { getAgentCycleState } from "../agentCycle/cycle.js";
 import {
   METHOD_KINDS,
   addAgentMethod,
@@ -78,6 +79,7 @@ payRouter.get("/agents", requireRole("customer"), async (req, res) => {
 
   const q = await pool.query(
     `select u.id, u.full_name, (coalesce(w.balance, 0) > 0) as has_float,
+       exists (select 1 from agent_coin_cycles k where k.agent_id = u.id and k.status = 'locked') as cycle_locked,
        coalesce(json_agg(json_build_object('kind', m.kind, 'name', m.account_name, 'number', m.account_number,
                                            'last4', right(regexp_replace(m.account_number, '\\D', '', 'g'), 4))
                          order by m.id) filter (where m.id is not null), '[]') methods
@@ -243,8 +245,8 @@ agentRouter.get("/readiness", async (req, res) => {
 // One light request for the agent dashboard card (float, today totals, accounts, readiness).
 agentRouter.get("/coins", async (req, res) => {
   const uid = req.user!.id;
-  const [ready, today, methods] = await Promise.all([getAgentReadiness(uid), getAgentToday(uid), listAgentMethods(uid)]);
-  res.json({ readiness: ready[0] ?? null, today, methods });
+  const [ready, today, methods, cycle] = await Promise.all([getAgentReadiness(uid), getAgentToday(uid), listAgentMethods(uid), getAgentCycleState(pool, uid)]);
+  res.json({ readiness: ready[0] ?? null, today, methods, cycle });
 });
 
 // ---------- sub-admins and super admin: monitoring ----------

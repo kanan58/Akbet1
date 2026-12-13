@@ -15,6 +15,7 @@ import { issueCoins } from "./ledger.js";
 import { payRouter, payWebhookRouter, agentRouter, opsRouter } from "./pay/routes.js";
 import { adminRouter } from "./routes/admin.js";
 import { agentRouter as newAgentRouter } from "./routes/agent.js";
+import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
 import { expireStaleRounds } from "./games/play.js";
@@ -198,6 +199,7 @@ app.use("/pay", perUser(60), payRouter);
 // The old /customer/deposits and /customer/withdrawals routes are removed on purpose: they skipped the turnover rule,
 // withdrawal limits, PIN, wallet lock and payout checks. All money movement goes through /pay (the audited path).
 app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);
+app.use("/agent/cycle", perUser(120), requireRole("agent"), agentCycleRouter);
 app.use("/monitor", staffNetwork, monitorRouter);
 app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
 app.use("/ops", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
@@ -205,6 +207,10 @@ app.use("/ops/sports", staffNetwork, requireRole("super_admin", "sub_admin"), op
 app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsRouter);
 app.use("/sub-admin", staffNetwork, requireRole("super_admin", "sub_admin"), opsExtraRouter);
 app.use("/sub-admin/sports", staffNetwork, requireRole("super_admin", "sub_admin"), opsSportsRouter);
+// 50,000-coin agent cycles: Super Admin (list, detail, settle) and sub-admin (read-only; the settle route checks the role again)
+app.use("/admin/agent-cycles", staffNetwork, requireRole("super_admin"), adminCycleRouter);
+app.use("/super-admin/agent-cycles", staffNetwork, requireRole("super_admin"), adminCycleRouter);
+app.use("/sub-admin/agent-cycles", staffNetwork, requireRole("super_admin", "sub_admin"), adminCycleRouter);
 app.use("/admin", staffNetwork, requireRole("super_admin"), adminRouter, adminExtraRouter);
 app.use("/admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
 app.use("/super-admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);

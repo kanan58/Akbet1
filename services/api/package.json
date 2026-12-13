@@ -14,7 +14,9 @@
     "test:games": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/games-test.ts",
     "test:arcade": "tsx sim/arcade-test.ts",
     "test:arcade:db": "tsx sim/arcade-db-test.ts",
-    "test:pay": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/pay-test.ts"
+    "test:pay": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/pay-test.ts",
+    "test:cycle": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/agent-cycle-test.ts",
+    "test:cycle:db": "tsx sim/agent-cycle-db-test.ts"
   },
   "dependencies": {
     "express": "^5.0.0",

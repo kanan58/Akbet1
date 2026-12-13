@@ -32,4 +32,31 @@ union all
 select i.agent_id, 'increment agent_id differs from its cycle agent_id'
 from agent_coin_increments i
 join agent_coin_cycles c on c.id = i.cycle_id
-where c.agent_id <> i.agent_id;
+where c.agent_id <> i.agent_id
+
+union all
+-- 6. an increment with no commission_increment event (the log is written by triggers in the same transaction)
+select i.agent_id, 'increment has no commission_increment event in agent_coin_cycle_events'
+from agent_coin_increments i
+where not exists (select 1 from agent_coin_cycle_events e where e.increment_id = i.id and e.event_type = 'commission_increment')
+
+union all
+-- 7. a locked cycle with no cycle_locked event
+select c.agent_id, 'locked cycle has no cycle_locked event'
+from agent_coin_cycles c
+where c.status = 'locked'
+  and not exists (select 1 from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'cycle_locked')
+
+union all
+-- 8. a settled cycle with no cycle_settled event
+select c.agent_id, 'settled cycle has no cycle_settled event'
+from agent_coin_cycles c
+where c.status = 'settled'
+  and not exists (select 1 from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'cycle_settled')
+
+union all
+-- 9. the commission_increment events of a cycle do not add up to its increments
+select c.agent_id, 'commission_increment events do not add up to the cycle increments'
+from agent_coin_cycles c
+where coalesce((select sum(increment_amount) from agent_coin_cycle_events e where e.cycle_id = c.id and e.event_type = 'commission_increment'), 0)
+   <> coalesce((select sum(increment_amount) from agent_coin_increments i where i.cycle_id = c.id), 0);

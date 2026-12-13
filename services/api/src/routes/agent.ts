@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool, withTx, HttpError, audit } from '../lib/db.js';
 import { requireRole } from '../auth/rbac.js';
 import { adjustAgent, adjustCustomer, lockAgent, lockCustomer, record } from '../lib/ledger.js';
+import { applyDepositIncrementInTx, assertAgentCycleOpenInTx } from '../agentCycle/cycle.js';
 
 const idem = z.string().min(8).max(100);
 const amount = z.number().int().positive().max(100_000_000);
@@ -46,6 +47,7 @@ agentRouter.post('/deposits/:id/decision', async (req, res) => {
     if (!d) throw new HttpError(404, 'Deposit not found');
     if (d.status !== 'pending') throw new HttpError(409, `Already ${d.status}`);
     if (decision === 'approve') {
+      await assertAgentCycleOpenInTx(c, req.user!.id);   // 50,000-coin cycle: a locked agent cannot complete deposits (409)
       const bal = await lockAgent(c, req.user!.id);
       if (bal < Number(d.amount)) {
         throw new HttpError(422, `Not enough coins. You have ${bal}, need ${d.amount}. Request more coins from the Super Admin.`);
@@ -62,6 +64,14 @@ agentRouter.post('/deposits/:id/decision', async (req, res) => {
         refId: id,
         actor: req.user!.id,
         key: `deposit:${id}`,
+      });
+      await applyDepositIncrementInTx(c, {
+        agentId: req.user!.id,
+        customerId: d.customer_id,
+        source: 'agent_deposits',
+        depositId: id,
+        depositAmount: String(d.amount),
+        actorId: req.user!.id,
       });
     }
     await c.query(`UPDATE agent_deposits SET status=$2, decided_at=now() WHERE id=$1`, [
