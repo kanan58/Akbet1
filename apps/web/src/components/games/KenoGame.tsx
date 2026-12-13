@@ -1,98 +1,160 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/firebase";
-import type { GameProps } from "./types";
+import { fmt } from "../../ui";
+import { KENO_DEFAULT_RISK, KENO_LABELS, KENO_MAX_PICKS, KENO_POOL, KENO_RISKS, type GameProps, type KenoRisk, type KenoRound, type KenoRow } from "./types";
 import { SfxToggle, useSfx } from "./sfx";
+import VerifyRound from "./VerifyRound";
 import "./arcade.css";
 import "./batch1.css";
-import "./keno-scratch.css";
+import "./keno.css";
 
-const TEXT = {
-  en: { pick: "Pick 1 to 10 numbers", picked: "Picked", clear: "Clear", quick: "Quick pick", play: "Play", hits: "hits", win: "You win", none: "No win", pays: "Pays", drawn: "Drawn", hitsFor: "Paytable for", numbers: "numbers" },
-  am: { pick: "ከ1 እስከ 10 ቁጥሮችን ይምረጡ", picked: "የተመረጡ", clear: "አጽዳ", quick: "ፈጣን ምርጫ", play: "ተጫወት", hits: "ትክክል", win: "አሸንፈዋል", none: "አላሸነፉም", pays: "ክፍያ", drawn: "የወጡ", hitsFor: "የክፍያ ሠንጠረዥ ለ", numbers: "ቁጥሮች" },
-};
-const POOL = 40;
-const MAX_PICKS = 10;
-type Row = { hits: number; multiplier: number; chance: number };
+const REVEAL_MS = 45; // delay between drawn numbers: all 20 appear in about one second
 
-export default function KenoGame({ amount, busy, disabled, lang, lastOut, runBet }: GameProps) {
-  const s = TEXT[lang];
-  const { muted, toggle, play: sound } = useSfx();
+export default function KenoGame({ amount, busy, disabled, lang, runBet }: GameProps) {
+  const s = KENO_LABELS[lang];
+  const { muted, toggle, play } = useSfx();
   const [picks, setPicks] = useState<number[]>([]);
-  const [tables, setTables] = useState<Record<string, Row[]> | null>(null);
-  const [shown, setShown] = useState<any>(null); // the round whose draw is displayed on the board
+  const [risk, setRisk] = useState<KenoRisk>(KENO_DEFAULT_RISK);
+  const [odds, setOdds] = useState<Partial<Record<KenoRisk, Record<string, KenoRow[]>>>>({});
+  const [round, setRound] = useState<KenoRound | null>(null); // the finished round the board is showing
+  const [shown, setShown] = useState(0);                      // how many drawn numbers are revealed so far
+  const [revealing, setRevealing] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const asked = useRef<Set<string>>(new Set());
 
-  useEffect(() => {
-    let live = true;
-    api("/games/keno/odds").then((o: any) => { if (live) setTables(o.tables ?? null); }).catch(() => {});
-    return () => { live = false; };
-  }, []);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  const last = lastOut?.game === "keno" ? lastOut : null;
-  const wasBusy = useRef(false);
-  useEffect(() => { if (busy && !wasBusy.current) sound("tap"); wasBusy.current = busy; }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One small request per risk level returns the ladders for every pick count (1-10); it is cached for the session.
   useEffect(() => {
-    if (last && !busy) { setShown(last); sound(last.multiplier > 0 ? "win" : "lose"); }
-  }, [lastOut]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (asked.current.has(risk)) return;
+    asked.current.add(risk);
+    api(`/games/keno/odds?risk=${risk}`)
+      .then((o: any) => { if (o?.tables) setOdds((p) => ({ ...p, [risk]: o.tables })); })
+      .catch(() => { asked.current.delete(risk); });
+  }, [risk]);
+
+  const locked = busy || revealing;
+  const clearRound = () => { clearTimeout(timer.current); setRound(null); setShown(0); setRevealing(false); };
 
   const toggleNumber = (n: number) => {
-    if (busy) return;
-    setShown(null);
-    setPicks((p) => (p.includes(n) ? p.filter((x) => x !== n) : p.length >= MAX_PICKS ? p : [...p, n]));
+    if (locked) return;
+    if (round) clearRound();
+    setPicks((p) => (p.includes(n) ? p.filter((x) => x !== n) : p.length >= KENO_MAX_PICKS ? p : [...p, n].sort((a, b) => a - b)));
+    play("tick");
   };
   const quickPick = () => {
-    if (busy) return;
-    const pool = Array.from({ length: POOL }, (_, i) => i + 1);
+    if (locked) return;
+    if (round) clearRound();
+    const pool = Array.from({ length: KENO_POOL }, (_, i) => i + 1);
     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j]!, pool[i]!]; }
-    setShown(null);
-    setPicks(pool.slice(0, picks.length || 5)); // only the player's choice; the draw is always made by the server
+    // Only a convenience for choosing numbers. The draw itself is always made by the server.
+    setPicks(pool.slice(0, picks.length || 5).sort((a, b) => a - b));
+    play("tap");
   };
-  const play = () => { setShown(null); runBet("/games/keno", { amount, picks: [...picks].sort((a, b) => a - b) }); };
+  const clear = () => { if (locked) return; clearRound(); setPicks([]); play("tap"); };
+  const chooseRisk = (r: KenoRisk) => { if (locked) return; if (round) clearRound(); setRisk(r); play("tap"); };
 
-  const drawn: number[] = shown?.drawn ?? [];
-  const rows = (tables?.[String(picks.length)] ?? []).filter((r) => r.multiplier > 0);
-  const msg = shown
-    ? `${shown.hitCount}/${shown.picks.length} ${s.hits} · ${shown.multiplier > 0 ? `${s.win} ${Number(shown.multiplier).toFixed(2)}x` : s.none}`
-    : s.pick;
+  const draw = async () => {
+    if (locked || picks.length < 1) return;
+    play("tap");
+    clearRound();
+    const r: KenoRound | undefined = await runBet("/games/keno", { amount, picks, risk });
+    if (!r?.drawn) return;
+    setRound(r);
+    setRevealing(true);
+    let i = 0;
+    const step = () => {
+      i++;
+      setShown(i);
+      const n = r.drawn[i - 1]!;
+      const isHit = r.hits.includes(n);
+      play(isHit ? "gem" : "tick", r.hits.filter((h) => r.drawn.indexOf(h) < i).length);
+      if (i < r.drawn.length) { timer.current = setTimeout(step, REVEAL_MS); return; }
+      setRevealing(false);
+      play(r.payout > r.bet ? "win" : r.payout === r.bet ? "push" : "lose");
+    };
+    timer.current = setTimeout(step, REVEAL_MS);
+  };
+
+  const ladder = odds[risk]?.[String(picks.length)] ?? null;
+  const drawnNow = round ? round.drawn.slice(0, shown) : [];
+  const hitsNow = round ? round.hits.filter((h) => drawnNow.includes(h)).length : -1;
+  const done = !!round && !revealing;
+  const canDraw = !disabled && !locked && picks.length >= 1 && amount > 0;
+
+  const message = revealing || busy ? s.drawing : picks.length === 0 ? s.pickFirst : s.hint;
 
   return (
     <div>
-      <div className="b1-head"><span /><SfxToggle muted={muted} onToggle={toggle} lang={lang} /></div>
-      <p className="muted" style={{ textAlign: "center", marginTop: 0 }}><b>{busy ? "…" : msg}</b></p>
-      <div className="kn-grid" role="group" aria-label={s.pick}>
-        {Array.from({ length: POOL }, (_, i) => i + 1).map((n) => {
-          const on = picks.includes(n);
-          const isDrawn = drawn.includes(n);
+      <div className="kn2-head">
+        <span className="kn2-spots">{s.spots}: <b>{picks.length}</b>/{KENO_MAX_PICKS}</span>
+        <SfxToggle muted={muted} onToggle={toggle} lang={lang} />
+      </div>
+
+      <div className="kn2-risk" role="group" aria-label={s.risk}>
+        {KENO_RISKS.map((r) => (
+          <button key={r} type="button" className={r === risk ? "on" : ""} aria-pressed={r === risk} disabled={locked} onClick={() => chooseRisk(r)}>{s[r]}</button>
+        ))}
+      </div>
+
+      <p className="kn2-msg muted" aria-live="polite">{done ? `${round!.hitCount}/${round!.picks.length} ${s.matched}` : message}</p>
+
+      <div className="kn2-grid" role="group" aria-label={`1-${KENO_POOL}`}>
+        {Array.from({ length: KENO_POOL }, (_, i) => i + 1).map((n) => {
+          const isPick = picks.includes(n);
+          const isDrawn = drawnNow.includes(n);
+          const cls = "kn2-n" + (isPick && isDrawn ? " hit" : isDrawn ? " drawn" : isPick ? " pick" : "");
           return (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={on}
-              aria-label={String(n)}
-              className={"kn-tile" + (on ? " on" : "") + (isDrawn ? (on ? " hit" : " drawn") : "")}
-              disabled={disabled || busy}
-              onClick={() => toggleNumber(n)}
-            >
-              {n}
-            </button>
+            <button key={n} type="button" className={cls} aria-pressed={isPick} aria-label={String(n)} disabled={locked} onClick={() => toggleNumber(n)}>{n}</button>
           );
         })}
       </div>
-      <p className="muted" style={{ margin: "4px 0" }}>{s.picked}: {picks.length}/{MAX_PICKS}</p>
-      {rows.length > 0 && (
-        <div className="kn-pay" aria-label={`${s.hitsFor} ${picks.length} ${s.numbers}`}>
-          {rows.map((r) => (
-            <span key={r.hits} className={"kn-pay-chip" + (shown && shown.hitCount === r.hits ? " on" : "")}>
-              <b>{r.hits}</b> {s.hits}<small>{Number(r.multiplier).toFixed(2)}x</small>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="row-wrap" style={{ gap: 8, marginTop: 8 }}>
-        <button type="button" className="btn" disabled={disabled || busy} onClick={quickPick}>{s.quick}</button>
-        <button type="button" className="btn" disabled={disabled || busy || !picks.length} onClick={() => { setShown(null); setPicks([]); }}>{s.clear}</button>
-        <button type="button" className="btn" style={{ flex: 1 }} disabled={disabled || busy || !picks.length || !(amount > 0)} onClick={play}>{s.play}</button>
+
+      <div className="kn2-legend" aria-hidden="true">
+        <span><i className="p" />{s.legendPick}</span><span><i className="d" />{s.legendDrawn}</span><span><i className="h" />{s.legendHit}</span>
       </div>
+
+      {ladder && (
+        <>
+          <div className="kn2-ladder-title">{s.ladder} · {picks.length} {s.spots.toLowerCase()}</div>
+          <div className="kn2-ladder">
+            {ladder.map((r) => (
+              <div key={r.hits} className={(r.multiplier === 0 ? "zero " : "") + (r.hits === hitsNow ? "on" : "")}>
+                <small>{r.hits} {s.hitsWord}</small>
+                <b>{Number(r.multiplier).toFixed(2)}x</b>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="kn2-row">
+        <button type="button" className="btn ghost" disabled={locked} onClick={quickPick}>🎲 {s.quick}</button>
+        <button type="button" className="btn ghost" disabled={locked || picks.length === 0} onClick={clear}>✖ {s.clear}</button>
+      </div>
+      <button type="button" className="btn block" disabled={!canDraw} onClick={draw}>
+        🎱 {revealing || busy ? s.drawing : `${s.draw} · ${fmt(amount)}`}
+      </button>
+
+      {done && round && (
+        <>
+          <div className={"kn2-banner " + (round.payout > round.bet ? "win" : round.payout === round.bet ? "push" : "lose")}>
+            {round.payout > round.bet
+              ? `${s.won} ${fmt(round.payout)} (${Number(round.multiplier).toFixed(2)}x)`
+              : round.payout === round.bet ? s.push
+              : round.payout > 0 ? `${s.back} ${fmt(round.payout)}` : s.noWin}
+          </div>
+          <details className="kn2-fair">
+            <summary className="muted">{s.fair}</summary>
+            <div><b>{s.roundId}:</b> {round.roundId}</div>
+            {round.proof?.seedHash && <div><b>{s.seedHash}:</b> {round.proof.seedHash}</div>}
+            {round.proof?.seed && <div><b>{s.seed}:</b> {round.proof.seed}</div>}
+            {round.proof?.hmac && <div><b>{s.hmac}:</b> {round.proof.hmac}</div>}
+          </details>
+          <VerifyRound key={round.roundId} roundId={round.roundId} lang={lang} />
+        </>
+      )}
     </div>
   );
 }
