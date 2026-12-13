@@ -1,0 +1,52 @@
+/* Keno and Scratch. Builds on the zx.css table look. Pure CSS + inline SVG, transform/opacity animations only. */
+
+/* ---------- Keno ---------- */
+.ks-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ks-count { font-size: 13px; color: var(--zx-muted); } .ks-count b { color: var(--zx-text); font-variant-numeric: tabular-nums; }
+.ks-tools { display: flex; gap: 6px; }
+.ks-tools .zx-chip { min-height: 36px; font-size: 13px; padding: 0 10px; }
+.ks-board { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; padding: 8px; border-radius: 14px; background: #070d1c; border: 1px solid var(--zx-line); box-shadow: inset 0 2px 12px rgba(0, 0, 0, .6); margin-bottom: 10px; }
+.ks-n {
+  position: relative; aspect-ratio: 1 / 1; min-height: 38px; min-width: 0; padding: 0; border: 0; border-radius: 9px; cursor: pointer;
+  font-size: 14px; font-weight: 800; color: var(--zx-text); font-variant-numeric: tabular-nums; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  background: linear-gradient(180deg, #34477c, #1d2b52); box-shadow: 0 3px 0 #0e1630, inset 0 1px 0 rgba(255, 255, 255, .2);
+  transition: transform .08s ease;
+}
+.ks-n:active:not(:disabled) { transform: translateY(2px); }
+.ks-n:disabled { cursor: default; }
+.ks-n:focus-visible { outline: 2px solid var(--zx-gold); outline-offset: 2px; }
+.ks-n.pick { color: #1b1300; background: linear-gradient(180deg, #ffd45e, var(--zx-gold)); box-shadow: 0 3px 0 #8a6200, inset 0 1px 0 rgba(255, 255, 255, .5); }
+.ks-n.drawn { background: linear-gradient(180deg, #46598f, #2b3c6c); box-shadow: 0 0 0 2px #8da0c8, 0 3px 0 #0e1630; animation: ks-pop .25s ease-out; }
+.ks-n.hit { color: #04241a; background: radial-gradient(120% 90% at 30% 15%, #8dffd0, var(--zx-em) 45%, #0b8f5d); box-shadow: 0 0 0 2px #eafff6, 0 0 14px rgba(46, 229, 157, .7); animation: ks-pop .3s cubic-bezier(.2, 1.4, .4, 1); }
+.ks-n.miss { opacity: .7; box-shadow: 0 0 0 2px var(--zx-gold), 0 3px 0 #0e1630; }
+.ks-pay { display: flex; gap: 5px; overflow-x: auto; padding: 2px 0 8px; margin-bottom: 4px; -webkit-overflow-scrolling: touch; }
+.ks-p { flex: none; min-width: 58px; padding: 5px 6px; border-radius: 10px; text-align: center; background: var(--zx-panel2); border: 1px solid var(--zx-line); font-variant-numeric: tabular-nums; }
+.ks-p small { display: block; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--zx-muted); }
+.ks-p b { font-size: 14px; }
+.ks-p.on { border-color: var(--zx-em); background: rgba(46, 229, 157, .14); }
+.ks-p.on b { color: var(--zx-em); }
+.ks-p.zero b { color: var(--zx-muted); font-weight: 600; }
+
+/* ---------- Scratch ---------- */
+.ks-card { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 10px; border-radius: 16px; margin-bottom: 10px;
+  background: linear-gradient(160deg, #2a1f5c, #14224a); border: 1px solid #4b3e93; box-shadow: inset 0 2px 12px rgba(0, 0, 0, .5); }
+.ks-cell { position: relative; aspect-ratio: 1 / 1; min-height: 72px; padding: 0; border: 0; border-radius: 12px; cursor: pointer; overflow: hidden; touch-action: manipulation;
+  background: radial-gradient(circle at 50% 40%, #1d2a55, #0e1634); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.ks-cell:focus-visible { outline: 2px solid var(--zx-gold); outline-offset: 2px; }
+.ks-cell:disabled { cursor: default; }
+.ks-cell svg { width: 58%; height: 58%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .5)); }
+.ks-foil { position: absolute; inset: 0; border-radius: 12px; background: linear-gradient(135deg, #cfd6e6 0%, #8f9ab3 35%, #dfe5f2 50%, #8a95ae 70%, #c3cbe0 100%); transition: transform .28s ease, opacity .28s ease; display: flex; align-items: center; justify-content: center; color: rgba(40, 50, 80, .55); font-size: 20px; font-weight: 900; }
+.ks-foil::after { content: ""; position: absolute; inset: 0; border-radius: 12px; background: linear-gradient(100deg, transparent 35%, rgba(255, 255, 255, .6) 50%, transparent 65%); transform: translateX(-120%); animation: zx-sheen 3s ease-in-out infinite; }
+.ks-cell.open .ks-foil { transform: scale(1.25) rotate(8deg); opacity: 0; pointer-events: none; }
+.ks-cell.open .ks-foil::after { animation: none; }
+.ks-cell.win { box-shadow: 0 0 0 2px var(--zx-gold), 0 0 18px rgba(245, 183, 24, .65); background: radial-gradient(circle at 50% 40%, #4a3a10, #1c1606); animation: ks-pop .35s cubic-bezier(.2, 1.4, .4, 1); }
+.ks-cell.dim { opacity: .55; }
+.s0 { color: #ffd45e; } .s1 { color: #6bffbc; } .s2 { color: #6cc8ff; } .s3 { color: #ff7a93; } .s4 { color: #ffa94d; } .s5 { color: #d08bff; }
+.ks-prizes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 10px; }
+.ks-pz { padding: 5px 2px; border-radius: 10px; text-align: center; background: var(--zx-panel2); border: 1px solid var(--zx-line); min-width: 0; font-variant-numeric: tabular-nums; }
+.ks-pz svg { width: 22px; height: 22px; display: block; margin: 0 auto 2px; }
+.ks-pz b { display: block; font-size: 12px; }
+.ks-pz.on { border-color: var(--zx-gold); background: rgba(245, 183, 24, .14); }
+
+@keyframes ks-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.1); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ks-foil, .ks-foil::after, .ks-cell, .ks-n { animation: none !important; transition: none !important; } }
