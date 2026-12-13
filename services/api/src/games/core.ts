@@ -27,7 +27,8 @@ export function checkBet(amount: number, s: { minBet: number; maxBet: number }) 
     throw new HttpError(400, `Bet must be between ${s.minBet} and ${s.maxBet}`);
 }
 
-export async function debit(c: PoolClient, userId: string, amount: number, roundId: string) {
+// ledgerKey: a round that takes a second stake (Three Card Poker "Play") passes its own unique key.
+export async function debit(c: PoolClient, userId: string, amount: number, roundId: string, ledgerKey = "bet:" + roundId) {
   const w = await c.query("select balance from wallets where user_id = $1 for update", [userId]);
   if (!w.rowCount || Number(w.rows[0].balance) < amount) throw new HttpError(402, "Not enough coins");
   await c.query(
@@ -46,7 +47,7 @@ export async function debit(c: PoolClient, userId: string, amount: number, round
   );
   await c.query(
     `insert into ledger(from_user, to_user, amount, type, ref_id, idempotency_key, created_by)
-     values ($1, null, $2, 'bet', $3, $4, $1)`, [userId, amount, roundId, "bet:" + roundId]);
+     values ($1, null, $2, 'bet', $3, $4, $1)`, [userId, amount, roundId, ledgerKey]);
 }
 
 export async function credit(c: PoolClient, userId: string, amount: number, roundId: string) {
