@@ -20,6 +20,7 @@ jobs:
       - run: npm run test:auth
       - run: npm run test:arcade
       - run: npm run test:keno
+      - run: npm run test:poker-house
       - run: npm run sim
 
   web:
