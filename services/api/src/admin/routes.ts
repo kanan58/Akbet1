@@ -262,8 +262,13 @@ opsExtraRouter.get("/agents", async (_req, res) => {
     `select u.id, u.full_name, u.email, u.phone, u.status, w.balance,
        (select count(*)::int from deposit_requests d where d.agent_id=u.id and d.status='pending') pending_deposits,
        (select count(*)::int from withdraw_requests x where x.agent_id=u.id and x.status='pending') pending_withdrawals,
-       (select count(*)::int from users c where c.agent_id=u.id and c.role='customer') assigned_players
-     from users u left join wallets w on w.user_id=u.id where u.role='agent' order by u.full_name`);
+       (select count(*)::int from users c where c.agent_id=u.id and c.role='customer') assigned_players,
+       cs.cycle_no, cs.cycle_accumulated::text as cycle_accumulated, cs.remaining_to_50k::text as remaining_to_50k,
+       coalesce(cs.alert_40k_triggered, false) as alert_40k_triggered, cs.alert_40k_triggered_at,
+       coalesce(cs.is_locked_50k, false) as is_locked_50k, cs.locked_50k_at
+     from users u left join wallets w on w.user_id=u.id
+     left join agent_coin_cycle_state cs on cs.agent_id = u.id
+     where u.role='agent' order by u.full_name`);
   res.json(q.rows);
 });
 
