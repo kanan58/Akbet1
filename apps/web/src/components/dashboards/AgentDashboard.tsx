@@ -7,7 +7,6 @@ import {
   Badge,
   EmptyState,
   FormField,
-  LangSwitch,
   LoadingState,
   MiniBarChart,
   Stat,
@@ -15,7 +14,6 @@ import {
   StatusNotice,
   ThemeSwitch,
   fmt,
-  logout,
   post,
   put,
   useLang,
@@ -151,8 +149,6 @@ export default function AgentDashboard() {
             {t("refresh")}
           </button>
           <ThemeSwitch />
-          <LangSwitch />
-          <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
           <AccountProfileMenu />
         </div>
       </div>
