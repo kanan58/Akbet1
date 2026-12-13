@@ -385,6 +385,17 @@ export function kenoV2(rtp: number, picks: number[], risk: KenoRisk, seed: strin
   return { multiplier, detail: { picks: sorted, risk, drawn, hits, hitCount: hits.length, multiplier } };
 }
 
+// The multiplier a stored Keno round must carry: the paytable entry for (rtp it was played under, picks, risk, hit count).
+// /games/verify compares this with game_rounds.multiplier, so a changed payout column is caught, not only a changed draw.
+// null = the outcome is malformed and cannot be priced.
+export function kenoStoredMultiplier(rtp: number, outcome: any): number | null {
+  try {
+    const n = outcome.picks.length, k = outcome.hitCount;
+    const table = outcome.risk !== undefined ? kenoPaytableV2(rtp, n, outcome.risk) : kenoPaytable(rtp, n);
+    return Number.isInteger(k) ? (table[k] ?? null) : null;
+  } catch { return null; }
+}
+
 // ---------- Scratch ----------
 // A 3 x 3 card. Three equal symbols win that symbol's prize, otherwise the card loses. The prizes are fixed (so the page can
 // show the prize list); the RTP only changes how often each prize is won:  P(tier i) = c * w_i  with
@@ -424,4 +435,12 @@ export function scratch(rtp: number, seed: string, roundId: string) {
     multiplier: win ? SCRATCH_PRIZES[tier]! : 0,
     detail: { grid: scratchGrid(seed, roundId, tier), win, symbol: win ? SCRATCH_SYMBOLS[tier]! : null },
   };
+}
+// The multiplier a stored scratch outcome must have been paid with: its symbol's prize, 0 for a losing card.
+// null = the outcome is malformed (used by GET /games/verify to check the stored multiplier and payout).
+export function scratchStoredMultiplier(outcome: any): number | null {
+  if (!outcome || typeof outcome.win !== "boolean") return null;
+  if (!outcome.win) return outcome.symbol === null ? 0 : null;
+  const i = (SCRATCH_SYMBOLS as readonly string[]).indexOf(outcome.symbol);
+  return i >= 0 ? SCRATCH_PRIZES[i]! : null;
 }

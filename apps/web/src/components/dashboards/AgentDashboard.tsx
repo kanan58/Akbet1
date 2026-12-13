@@ -22,6 +22,9 @@ import {
 } from "../../ui";
 import AgentCoinDeskPanel from "../../admin/AgentDashboard";
 import { AgentCoinsPanel } from "../AgentCoinsPanel";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const L = {
   en: {
@@ -150,6 +153,7 @@ export default function AgentDashboard() {
           <ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
 

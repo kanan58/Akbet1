@@ -107,7 +107,6 @@ export async function applyDepositIncrementInTx(
   c: PoolClient,
   p: { agentId: string; customerId: string; source: DepositSource; depositId: string; depositAmount: string | number; actorId: string },
 ): Promise<CycleApplyResult> {
-  const key = `dep:${p.source}:${p.depositId}`;
   const cyc = await lockActiveCycle(c, p.agentId);
 
   // already counted? (exactly-once is also enforced by UNIQUE (deposit_source, deposit_id) on agent_coin_increments)
@@ -129,67 +128,6 @@ export async function applyDepositIncrementInTx(
       duplicate: true, cycleId: r.cycle_id, cycleNo: Number(r.cycle_no),
       depositAmount: r.deposit_amount, incrementAmount: r.increment_amount,
       cycleBefore: money(r.cycle_before), cycleAfter: money(r.cycle_after),
-      remainingTo50k: fromCents(aft >= tgt ? 0n : tgt - aft), overflow: fromCents(aft > tgt ? aft - tgt : 0n),
-      alert40kTriggered: !!r.alert_on, alert40kTriggeredAt: iso(r.alert_at), alert40kJustTriggered: false,
-      isLocked50k: r.status === "locked", locked50kAt: iso(r.locked_at), lockedJustNow: false,
-    };
-  }
-
-  if (cyc.status === "locked") throw agentCycleLockedError();
-  return cyc;
-}
-
-/** Cheap read, no lock: is this agent locked right now? (early rejection; the locked check inside the deposit is the real one) */
-export async function isAgentCycleLocked(db: Db, agentId: string): Promise<boolean> {
-  const q = await db.query("select 1 from agent_coin_cycles where agent_id = $1 and status = 'locked'", [agentId]);
-  return (q.rowCount ?? 0) > 0;
-}
-
-// ---------------------------------------------------------------- the engine
-export interface CycleApplyResult {
-  duplicate: boolean;
-  cycleId: string;
-  cycleNo: number;
-  depositAmount: string;
-  incrementAmount: string;
-  cycleBefore: string;
-  cycleAfter: string;
-  remainingTo50k: string;
-  overflow: string;
-  alert40kTriggered: boolean;
-  alert40kTriggeredAt: string | null;
-  alert40kJustTriggered: boolean;
-  isLocked50k: boolean;
-  locked50kAt: string | null;
-  lockedJustNow: boolean;
-}
-
-/**
- * Adds 5% of a completed deposit to the agent's current cycle. Call it inside the deposit transaction, after the wallet
- * move. depositAmount is the exact value from the database (a numeric string such as "1500.00").
- * Idempotent: the same deposit is only ever counted once (key 'dep:<source>:<deposit id>').
- */
-export async function applyDepositIncrementInTx(
-  c: PoolClient,
-  p: { agentId: string; customerId: string; source: DepositSource; depositId: string; depositAmount: string | number; actorId: string },
-): Promise<CycleApplyResult> {
-  const key = `dep:${p.source}:${p.depositId}`;
-  const cyc = await lockActiveCycle(c, p.agentId);
-
-  const dup = await c.query(
-    `select e.cycle_id, e.deposit_amount::text as deposit_amount, e.increment_amount::text as increment_amount,
-            e.cycle_before::text as cycle_before, e.cycle_after::text as cycle_after,
-            k.cycle_no, k.target::text as target, k.alert_on, k.alert_at, k.status, k.locked_at
-       from agent_coin_cycle_events e join agent_coin_cycles k on k.id = e.cycle_id
-      where e.idempotency_key = $1 and e.event_type = 'increment'`,
-    [key],
-  );
-  if (dup.rowCount) {
-    const r = dup.rows[0];
-    const tgt = toCents(r.target), aft = toCents(r.cycle_after);
-    return {
-      duplicate: true, cycleId: r.cycle_id, cycleNo: Number(r.cycle_no),
-      depositAmount: r.deposit_amount, incrementAmount: r.increment_amount, cycleBefore: r.cycle_before, cycleAfter: r.cycle_after,
       remainingTo50k: fromCents(aft >= tgt ? 0n : tgt - aft), overflow: fromCents(aft > tgt ? aft - tgt : 0n),
       alert40kTriggered: !!r.alert_on, alert40kTriggeredAt: iso(r.alert_at), alert40kJustTriggered: false,
       isLocked50k: r.status === "locked", locked50kAt: iso(r.locked_at), lockedJustNow: false,

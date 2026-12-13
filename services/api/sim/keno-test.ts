@@ -193,5 +193,28 @@ const seedFor = (i: number) => createHash("sha256").update(`keno-v2-test-${i}`).
   ok("old 10-draw round is rejected if its draw is changed", !A.recomputeArcade("keno", seed, id, 85, { ...out, drawn: [...out.drawn.slice(1), out.drawn[0] === 40 ? 39 : 40].sort((a: number, b: number) => a - b) }));
 }
 
+// ---------------- stored multiplier (what /games/verify compares with game_rounds.multiplier) ----------------
+{
+  let v2 = true, legacy = true;
+  for (const rtp of [70, 85, 96.67]) for (const risk of RISKS) for (const n of NS) {
+    const picks = Array.from({ length: n }, (_, i) => i + 1);
+    for (let i = 0; i < 40; i++) {
+      const r = A.kenoV2(rtp, picks, risk, seedFor(i), "sm");
+      if (A.kenoStoredMultiplier(rtp, r.detail) !== r.multiplier) v2 = false;
+      const o = A.keno(rtp, picks, seedFor(i), "sm");
+      if (A.kenoStoredMultiplier(rtp, o.detail) !== o.multiplier) legacy = false;
+    }
+  }
+  ok("stored multiplier = the multiplier kenoV2() paid (all risks, picks, RTPs)", v2);
+  ok("stored multiplier = the multiplier of an old 10-draw round", legacy);
+  ok("stored multiplier is null for a malformed outcome", A.kenoStoredMultiplier(85, {}) === null &&
+    A.kenoStoredMultiplier(85, { picks: [1, 2], risk: "wild", hitCount: 1 }) === null &&
+    A.kenoStoredMultiplier(85, { picks: [1, 2], risk: "low", hitCount: 7 }) === null);
+  ok("stored multiplier follows the RTP the round was played under", (() => {
+    const q: any = { picks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], risk: "classic", hitCount: 10 };
+    return A.kenoStoredMultiplier(70, q) !== A.kenoStoredMultiplier(96.67, q);
+  })());
+}
+
 console.log(fails ? `\n${fails} keno check(s) FAILED` : "\nall keno checks passed");
 process.exit(fails ? 1 : 0);

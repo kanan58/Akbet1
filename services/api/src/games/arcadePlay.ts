@@ -307,7 +307,7 @@ export async function hiloExpire(c: PoolClient, r: any): Promise<"cashedOut" | "
 // =====================================================================================
 export async function verifyArcadeRound(userId: string, roundId: string) {
   const q = await pool.query(
-    "select id, game_id, status, result, rtp_used, round_proof, (state->>'derived') = 'true' as derived from game_rounds where id = $1 and user_id = $2",
+    "select id, game_id, status, result, rtp_used, round_proof, bet, payout, multiplier, (state->>'derived') = 'true' as derived from game_rounds where id = $1 and user_id = $2",
     [roundId, userId],
   );
   if (!q.rowCount) throw new HttpError(404, "Round not found");
@@ -332,13 +332,26 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
 
   const proofValid = A.verifyArcadeProof(proof, r.game_id, r.result);
   const outcomeRecomputed = A.recomputeArcade(r.game_id, proof.seed, roundId, Number(r.rtp_used), r.result);
+  // Keno and Scratch: the stored multiplier must be the paytable / prize entry for the outcome, and the payout can never exceed
+  // bet x multiplier (it may be lower: the published max win caps it). null = not checked for this game.
+  let payoutConsistent: boolean | null = null;
+  if (r.game_id === "keno") {
+    const expected = A.kenoStoredMultiplier(Number(r.rtp_used), r.result);
+    payoutConsistent = expected !== null && Math.abs(Number(r.multiplier) - expected) < 1e-9 &&
+      Number(r.payout) <= money(Number(r.bet) * expected) + 0.005;
+  } else if (r.game_id === "scratch") {
+    const expected = A.scratchStoredMultiplier(r.result);
+    payoutConsistent = expected !== null && Math.abs(Number(r.multiplier) - expected) < 1e-9 &&
+      Number(r.payout) <= money(Number(r.bet) * expected) + 0.005;
+  }
   return {
     roundId,
     game: r.game_id,
     status: r.status,
-    verified: proofValid && outcomeRecomputed,
+    verified: proofValid && outcomeRecomputed && payoutConsistent !== false,
     proofValid,          // seedHash = sha256(seed) and the HMAC over the canonical outcome match
     outcomeRecomputed,   // every random value in the outcome is what the revealed seed produces
+    payoutConsistent,    // keno and scratch: stored multiplier / payout agree with the outcome and the paytable
     proof,
     outcome: r.result,
   };

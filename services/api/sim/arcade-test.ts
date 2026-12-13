@@ -334,6 +334,11 @@ ok("hilo multiplier chains multiplicatively", A.hiloMultiplier(85, [6, 6]) === M
   ok("scratch is deterministic for a seed + round id", JSON.stringify(A.scratch(85, seed, lose.id)) === JSON.stringify(lose.r));
   ok("scratch winning card pays the multiplier of its symbol, losing card pays 0",
     won.r.multiplier === A.SCRATCH_PRIZES[A.SCRATCH_SYMBOLS.indexOf(won.r.detail.symbol as any)] && lose.r.multiplier === 0 && lose.r.detail.symbol === null);
+  ok("scratch stored multiplier: matches the symbol's prize for a winning card and 0 for a losing card",
+    A.scratchStoredMultiplier(jsonbRoundTrip(won.r.detail)) === won.r.multiplier && A.scratchStoredMultiplier(jsonbRoundTrip(lose.r.detail)) === 0);
+  ok("scratch stored multiplier: rejects malformed outcomes (win without symbol, loss with symbol, unknown symbol, missing flag)",
+    A.scratchStoredMultiplier({ win: true, symbol: null }) === null && A.scratchStoredMultiplier({ win: false, symbol: "s1" }) === null &&
+    A.scratchStoredMultiplier({ win: true, symbol: "s9" }) === null && A.scratchStoredMultiplier({}) === null && A.scratchStoredMultiplier(null) === null);
   for (const [label, c] of [["losing", lose], ["winning", won]] as const) {
     const proof = A.signArcadeProof(seed, c.id, "scratch", c.r.detail, 85);
     ok(`scratch ${label} card: proof verifies after a jsonb round trip`, A.verifyArcadeProof(proof, "scratch", jsonbRoundTrip(c.r.detail)));

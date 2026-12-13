@@ -16,6 +16,9 @@ import {
   post,
   useLang,
 } from "../../ui";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const GAMES = [
   ["multi-hot-5", "🔥", "tone-gold"],
@@ -97,6 +100,7 @@ export default function CustomerDashboard() {
           <ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
 

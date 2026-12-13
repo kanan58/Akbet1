@@ -4,6 +4,7 @@ import { api } from "../../lib/firebase";
 import { fmt } from "../../ui";
 import { KENO_DEFAULT_RISK, KENO_LABELS, KENO_MAX_PICKS, KENO_POOL, KENO_RISKS, type GameProps, type KenoRisk, type KenoRound, type KenoRow } from "./types";
 import { SfxToggle, useSfx } from "./sfx";
+import { buzz, calm } from "./zxkit";
 import VerifyRound from "./VerifyRound";
 import "./arcade.css";
 import "./batch1.css";
@@ -62,6 +63,13 @@ export default function KenoGame({ amount, busy, disabled, lang, runBet }: GameP
     const r: KenoRound | undefined = await runBet("/games/keno", { amount, picks, risk });
     if (!r?.drawn) return;
     setRound(r);
+    const finish = () => {
+      setShown(r.drawn.length);
+      setRevealing(false);
+      play(r.payout > r.bet ? "win" : r.payout === r.bet ? "push" : "lose");
+      if (r.payout > r.bet) buzz([20, 30, 20]);
+    };
+    if (calm()) { finish(); return; } // reduced motion or data saver: no animation, show the full draw at once
     setRevealing(true);
     let i = 0;
     const step = () => {
@@ -71,8 +79,7 @@ export default function KenoGame({ amount, busy, disabled, lang, runBet }: GameP
       const isHit = r.hits.includes(n);
       play(isHit ? "gem" : "tick", r.hits.filter((h) => r.drawn.indexOf(h) < i).length);
       if (i < r.drawn.length) { timer.current = setTimeout(step, REVEAL_MS); return; }
-      setRevealing(false);
-      play(r.payout > r.bet ? "win" : r.payout === r.bet ? "push" : "lose");
+      finish();
     };
     timer.current = setTimeout(step, REVEAL_MS);
   };

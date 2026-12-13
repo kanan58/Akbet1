@@ -336,6 +336,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "limbo") return `${l.rolled} ${Number(o.roll).toFixed(2)}x · ${Number(o.target).toFixed(2)}x`;
     if (o.game === "rps") return `${o.pick} vs ${o.house}`;
     if (o.game === "keno") return `${l.hitsLbl}: ${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
+    if (o.game === "scratch") return o.win ? `3 × ${o.multiplier}x` : "";
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
