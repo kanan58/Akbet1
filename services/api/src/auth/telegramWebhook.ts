@@ -188,7 +188,7 @@ async function onResend(msg: Msg): Promise<void> {
 }
 
 // ---------------------------------------------------------------- route
-telegramWebhookRouter.post("/", async (req: Request, res: Response) => {
+const webhookHandler = async (req: Request, res: Response) => {
   if (!process.env.TELEGRAM_WEBHOOK_SECRET?.trim()) return res.status(503).json({ error: "Telegram webhook not configured" });
   if (!secretOk(req)) return res.status(401).json({ error: "Unauthorized" });
 
@@ -207,7 +207,10 @@ telegramWebhookRouter.post("/", async (req: Request, res: Response) => {
     console.error(JSON.stringify({ severity: "ERROR", message: "Telegram webhook update failed", detail: String(e?.message ?? e).slice(0, 200) }));
   }
   res.json({ ok: true });
-});
+};
+// The router is mounted at /telegram and ensureTelegramWebhook() registers /telegram/webhook, so answer both paths.
+telegramWebhookRouter.post("/", webhookHandler);
+telegramWebhookRouter.post("/webhook", webhookHandler);
 
 // Registers the webhook with Telegram on every start, so nobody has to open setWebhook links by hand.
 // Needs TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET. The public address comes from PUBLIC_API_URL, else Render's RENDER_EXTERNAL_URL.
