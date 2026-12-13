@@ -161,6 +161,7 @@ const SUB_ADMIN_ALLOWED_WRITES: RegExp[] = [
   /^\/(ops|sub-admin)\/users\/[0-9a-fA-F-]{36}\/freeze$/,
   /^\/(ops|sub-admin)\/alerts\/[^/]+\/resolve$/,
   /^\/(ops|sub-admin)\/sports\/events\/[^/]+\/suspend$/,
+  /^\/me\/(profile|change-password)$/,   // their own profile and password (never anyone else's)
 ];
 
 /** Global guard: sub_admins may read, plus the small allow-list above. Mount right after authenticate. */
