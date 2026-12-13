@@ -5,14 +5,19 @@
 const API = "https://api.telegram.org";
 
 export const botUsername = (): string | null => process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") || null;
-export const telegramConfigured = (): boolean => !!process.env.TELEGRAM_BOT_TOKEN?.trim() && !!botUsername();
+// Tolerates a token pasted with spaces, line breaks or a leading "HTTP API:" label (easy to do from a phone).
+export const botToken = (): string | null => {
+  const raw = (process.env.TELEGRAM_BOT_TOKEN ?? "").replace(/\s+/g, "");
+  return /\d{6,}:[A-Za-z0-9_-]{30,}/.exec(raw)?.[0] ?? null;
+};
+export const telegramConfigured = (): boolean => !!botToken() && !!botUsername();
 
 // start parameter rules: up to 64 characters of A-Z a-z 0-9 _ -  (a UUID fits)
 export const deepLink = (token: string): string => `https://t.me/${botUsername()}?start=${token}`;
 
 // Returns true when Telegram accepted the message. Never logs the message text (it can hold a code) or the bot token.
 export async function tgSend(chatId: string | number, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const token = botToken();
   if (!token) return false;
   try {
     const r = await fetch(`${API}/bot${token}/sendMessage`, {

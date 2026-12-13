@@ -4,7 +4,7 @@ import { pool, withTx } from "../lib/db.js";
 import { withDbRetry } from "../db.js";
 import { toE164 } from "./identity.js";
 import { OTP_TTL_MS, hashOtp, newOtp, type Challenge } from "./otp.js";
-import { otpText, tgSend } from "./telegram.js";
+import { botToken, otpText, tgSend } from "./telegram.js";
 
 // Telegram bot webhook for phone sign-up. Mounted in index.ts BEFORE App Check and authenticate (Telegram sends neither).
 //   POST /telegram/webhook   protected by X-Telegram-Bot-Api-Secret-Token == TELEGRAM_WEBHOOK_SECRET
@@ -220,7 +220,7 @@ export const telegramRegistration: { ok: boolean | null; status: number | null; 
   { ok: null, status: null, description: "not run yet", at: null, baseHost: null };
 
 export async function ensureTelegramWebhook(): Promise<void> {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const token = botToken();
   const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
   const base = (process.env.PUBLIC_API_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim() || "").replace(/\/+$/, "");
   if (!token || !secret || !base) {
@@ -246,7 +246,7 @@ export async function ensureTelegramWebhook(): Promise<void> {
 
 // TEMPORARY diagnostics: GET /telegram/status. Booleans and Telegram's own answers only, never a token or a secret.
 telegramWebhookRouter.get("/status", async (_req: Request, res: Response) => {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const token = botToken();
   let tokenBot: string | null = null;
   let webhookUrl: string | null = null;
   if (token) {
@@ -259,6 +259,7 @@ telegramWebhookRouter.get("/status", async (_req: Request, res: Response) => {
   }
   res.json({
     tokenSet: !!token,
+    tokenNeededCleaning: !!token && (process.env.TELEGRAM_BOT_TOKEN ?? "").trim() !== token,
     secretSet: !!process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
     configuredUsername: process.env.TELEGRAM_BOT_USERNAME?.trim() || null,
     publicApiUrlSet: !!process.env.PUBLIC_API_URL?.trim(),
