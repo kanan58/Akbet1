@@ -1,6 +1,7 @@
 "use client";
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { api, auth, wakingStore } from "./lib/firebase";
 import { friendly } from "./lib/authErrors";
@@ -180,6 +181,9 @@ export function GuardBanner() {
 }
 
 // ---------- customer layout with bottom navigation ----------
+// "Account" item of the bottom navigation: opens the My Account drawer on every customer page. Loaded on demand.
+const AccountNavItem = dynamic(() => import("./components/AccountProfileMenu"), { ssr: false, loading: () => <span style={{ flex: 1 }} /> });
+
 const NAV_ITEMS = [
   { href: "/home", icon: "home", key: "home" },
   { href: "/sports", icon: "sports", key: "sports" },
@@ -204,6 +208,7 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             </Link>
           );
         })}
+        <AccountNavItem variant="nav" />
       </nav>
     </>
   );
