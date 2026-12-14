@@ -38,6 +38,7 @@ const HiLoGame = dynamic(() => import("./HiLoGame"), { ssr: false, loading: Game
 const RpsGame = dynamic(() => import("./RpsGame"), { ssr: false, loading: GameLoading });
 const KenoGame = dynamic(() => import("./KenoGame"), { ssr: false, loading: GameLoading });
 const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading: GameLoading });
+const TankGame = dynamic(() => import("./TankGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
 const GAMES = [
@@ -53,6 +54,7 @@ const GAMES = [
   ["rps", "✊"],
   ["keno", "🎱"],
   ["scratch", "🎟️"],
+  ["tank", "🛡️"],
 ] as const;
 
 const L: Record<"en" | "am", Record<string, string>> = {
@@ -64,7 +66,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "Cashed out", crashed: "Crashed at", boom: "Boom! You hit a mine", safe: "Safe!", cleared: "All safe tiles found!",
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
-    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits",
+    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits", stagesLbl: "Stages cleared",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
@@ -74,7 +76,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "ተቀብለዋል", crashed: "የተከሰከሰው በ", boom: "ፈንጂ ነካችሁ!", safe: "ደህና!", cleared: "ሁሉም ደህና ሳጥኖች ተገኝተዋል!",
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
-    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል",
+    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል", stagesLbl: "የተጠናቀቁ ደረጃዎች",
   },
 };
 
@@ -90,6 +92,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [mines, setMines] = useState<number[]>([]);
   const [minesInfo, setMinesInfo] = useState<{ multiplier: number; next: number } | null>(null);
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
+  const [tank, setTank] = useState<any>(null);          // open Tank round (server view) or null
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
   const [out, setOut] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -115,6 +118,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setCrashInfo(null);
     } else if (r.game === "hilo") {
       setHilo(r);
+      setCrashInfo(null);
+    } else if (r.game === "tank") {
+      setTank(r);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
@@ -289,6 +295,41 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (r?.roundId) finishHilo(r); else syncHilo();
   };
 
+  // Tank: the server plays every stage; each action returns the new round view or the final result. One stage keeps ONE
+  // idempotency key until the server answers, so a lost reply followed by a retry can never play two stages.
+  const tankKey = useRef({ id: "", key: "" });
+  const keyFor = (id: string) => {
+    if (tankKey.current.id !== id) tankKey.current = { id, key: newKey() };
+    return tankKey.current.key;
+  };
+  const finishTank = (r: any) => {
+    if (r.status === "open") { setTank(r); setRound(r.roundId); return; }
+    setTank(null);
+    setRound("");
+    loadHistory();
+  };
+  const syncTank = () => api("/games/active").then((rounds: any[]) => {
+    const r = rounds.find((x) => x.game === "tank");
+    if (r) { setTank(r); setRound(r.roundId); } else { setTank(null); setRound(""); }
+  }).catch(() => {});
+  const startTank = async () => {
+    if (!validBet()) return;
+    const key = idemKeyRef.current;
+    const r = await run(() => post("/games/tank/start", { amount, idempotencyKey: key }));
+    if (r?.roundId) { idemKeyRef.current = newKey(); finishTank(r); } else syncTank();
+    return r;
+  };
+  const advanceTank = async () => {
+    const r = await run(() => post("/games/tank/advance", { roundId: round, idempotencyKey: keyFor(`${round}:${tank?.stage ?? 0}`) }));
+    if (r?.roundId) finishTank(r); else syncTank();
+    return r;
+  };
+  const cashTank = async () => {
+    const r = await run(() => post("/games/tank/cashout", { roundId: round, idempotencyKey: keyFor(`${round}:cash`) }));
+    if (r?.roundId) finishTank(r); else syncTank();
+    return r;
+  };
+
   const choose = (g: string) => {
     if (busy) return;
     setGame(g);
@@ -299,9 +340,10 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setMines([]);
     setMinesInfo(null);
     setHilo(null);
+    setTank(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
-    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo")) {
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -314,6 +356,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const headline = (o: any): string => {
     if (!o) return "";
     if (o.game === "hilo" && o.status === "open") return `🃏 ${o.wins} · ${o.multiplier}x`;
+    if (o.game === "tank" && o.status === "open") return `🛡️ ${o.stage}/${o.stages} · ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === false) return l.boom;
     if (o.game === "mines" && o.safe === true && o.payout === undefined) return `${l.safe} ${o.picks} ${l.opened}, ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === true) return `${l.cleared} ${fmt(o.payout)} (${o.multiplier}x)`;
@@ -337,6 +380,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "rps") return `${o.pick} vs ${o.house}`;
     if (o.game === "keno") return `${l.hitsLbl}: ${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
     if (o.game === "scratch") return o.win ? `3 × ${o.multiplier}x` : "";
+    if (o.game === "tank") return `${l.stagesLbl}: ${o.stages ?? 0}/15`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
     return "";
@@ -451,6 +495,19 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onCashout={cashHilo}
           />
         )}
+        {game === "tank" && (
+          <TankGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            round={tank}
+            onStart={startTank}
+            onAdvance={advanceTank}
+            onCashout={cashTank}
+          />
+        )}
         {game === "mines" && (
           <MinesGame
             amount={amount}
@@ -483,7 +540,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && !(out.game === "hilo" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
