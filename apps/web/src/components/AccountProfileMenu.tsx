@@ -1,11 +1,14 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { api } from "../lib/firebase";
 import { emailProblem, friendly, passwordProblem } from "../lib/authErrors";
 import { normalizePhone } from "../lib/phone";
 import { logout, useLang } from "../ui";
 
-// Account menu in the upper-right corner of every dashboard header (customer, agent, sub-admin, super admin).
+// Account drawer opened from the avatar in the header of every dashboard (customer, agent, sub-admin, super admin).
+// Mobile first: a right-hand drawer (full width on a 320 px phone) with stacked rows and "→" chevrons. Customers also get links to the
+// existing wallet and history pages; staff only see their own account rows, plus setup hints (migration 023 / FIREBASE_WEB_API_KEY).
 // Built for 2G / EDGE: one component, plain CSS (inline below), no images, no icon fonts, no extra libraries. The avatar is
 // drawn from the person's initials. The profile is fetched once per page load and cached (GET /me/profile, ~0.5 KB).
 //   GET   /me/profile          read the own profile
@@ -51,6 +54,14 @@ const T: Record<Lang, Record<string, string>> = {
     fixedEmail: "This email is fixed.", phoneLogin: "You sign in with your phone number. It will change your sign-in.",
     notSet: "Not set", reauth: "Your sign-in details changed. You will be signed out now. Sign in again to continue.",
     pwDone: "Password changed. You will be signed out now. Sign in again with the new password.", signInAgain: "Sign in again",
+    secAccount: "Account", secWallet: "Wallet & history", secStaff: "Your workspace",
+    profileInfo: "Profile information", profileInfoHint: "Name, username, email, phone", pwHint: "Update your sign-in password",
+    deposit: "Deposit", depositHint: "Add coins through an agent", withdrawal: "Withdrawal", withdrawalHint: "Request a payout",
+    pending: "Pending withdrawals", pendingHint: "Requests waiting for approval (open the Withdrawal tab)",
+    payments: "Payments history", paymentsHint: "Deposits, withdrawals and transfers", bets: "Betting history", betsHint: "Casino rounds and fairness proofs",
+    dashboard: "My dashboard", logoutHint: "Sign out on this device",
+    setupMigration: "Setup check: the profile could not be loaded (server error). If migration 023_user_profile_fields.sql has not been applied to the database yet, apply it and reload.",
+    setupKey: "Setup check: the password check could not run. On the API, make sure FIREBASE_WEB_API_KEY is set (and FIREBASE_AUTH_REFERER if that key is restricted to your site).",
   },
   am: {
     account: "የእኔ መለያ", loading: "በመጫን ላይ...", retry: "እንደገና ሞክር", loadFail: "መገለጫዎን መጫን አልተቻለም።",
@@ -64,6 +75,14 @@ const T: Record<Lang, Record<string, string>> = {
     fixedEmail: "ይህ ኢሜይል ቋሚ ነው።", phoneLogin: "በስልክ ቁጥርዎ ነው የሚገቡት። መቀየር የመግቢያዎን ይቀይራል።",
     notSet: "አልተሞላም", reauth: "የመግቢያ መረጃዎ ተቀይሯል። አሁን ይወጣሉ። ለመቀጠል እንደገና ይግቡ።",
     pwDone: "የይለፍ ቃል ተቀይሯል። አሁን ይወጣሉ። በአዲሱ የይለፍ ቃል እንደገና ይግቡ።", signInAgain: "እንደገና ግባ",
+    secAccount: "መለያ", secWallet: "ቦርሳ እና ታሪክ", secStaff: "የእርስዎ የሥራ ቦታ",
+    profileInfo: "የመገለጫ መረጃ", profileInfoHint: "ስም፣ የተጠቃሚ ስም፣ ኢሜይል፣ ስልክ", pwHint: "የመግቢያ የይለፍ ቃልዎን ያዘምኑ",
+    deposit: "ገንዘብ አስገባ", depositHint: "በወኪል በኩል ሳንቲም ያስገቡ", withdrawal: "ገንዘብ አውጣ", withdrawalHint: "የማውጣት ጥያቄ ያቅርቡ",
+    pending: "በመጠባበቅ ላይ ያሉ ማውጣቶች", pendingHint: "ፈቃድ የሚጠብቁ ጥያቄዎች (የማውጣት ትርን ይክፈቱ)",
+    payments: "የክፍያ ታሪክ", paymentsHint: "ማስገባት፣ ማውጣት እና ዝውውሮች", bets: "የውርርድ ታሪክ", betsHint: "የካሲኖ ዙሮች እና የፍትሃዊነት ማረጋገጫ",
+    dashboard: "የእኔ ዳሽቦርድ", logoutHint: "በዚህ መሣሪያ ላይ ይውጡ",
+    setupMigration: "የዝግጅት ምርመራ፦ መገለጫው መጫን አልተቻለም (የአገልጋይ ስህተት)። ማይግሬሽን 023_user_profile_fields.sql በዳታቤዙ ላይ ገና ካልተተገበረ ይተግብሩት እና እንደገና ይጫኑ።",
+    setupKey: "የዝግጅት ምርመራ፦ የይለፍ ቃል ማረጋገጫው መሥራት አልቻለም። በAPI ላይ FIREBASE_WEB_API_KEY መዘጋጀቱን ያረጋግጡ (ቁልፉ ለድረ ገጽዎ የተገደበ ከሆነ FIREBASE_AUTH_REFERER ጭምር)።",
   },
 };
 
@@ -121,6 +140,10 @@ const initialsOf = (p: Profile | null): string => {
   return s ? s.toUpperCase() : "?";
 };
 
+// Where each staff role lives (the drawer links there only when the person is not already on that page).
+const HOME: Record<string, string> = { agent: "/agent", sub_admin: "/sub-admin", super_admin: "/super-admin" };
+const STAFF_PATH = /^\/(agent|sub-admin|super-admin|admin)(\/|$)/;
+
 const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .'\-]{1,79}$/u;
 const USER_RE = /^[a-z0-9][a-z0-9_.]{2,23}$/;
 
@@ -135,6 +158,18 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
   );
 }
 
+// One stacked action row: label, optional hint line and a "→" chevron. A link (existing page) or a button.
+function Row({ label, hint, href, onClick, tone }: { label: string; hint?: string; href?: string; onClick?: () => void; tone?: "danger" }) {
+  const cls = "apm-row" + (tone ? " " + tone : "");
+  const inner = (
+    <>
+      <span className="apm-rt"><b>{label}</b>{hint ? <small>{hint}</small> : null}</span>
+      <span className="apm-go" aria-hidden="true">→</span>
+    </>
+  );
+  return href ? <Link href={href} className={cls} onClick={onClick}>{inner}</Link> : <button type="button" className={cls} onClick={onClick}>{inner}</button>;
+}
+
 export default function AccountProfileMenu() {
   const { lang, toggle } = useLang();
   const s = T[lang];
@@ -142,7 +177,8 @@ export default function AccountProfileMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("menu");
-  const [pos, setPos] = useState<{ top: number; right: number; width: number }>({ top: 56, right: 8, width: 340 });
+  const [path, setPath] = useState("");
+  const [setup, setSetup] = useState<"" | "migration" | "key">(""); // staff-only setup hint, set when the server shows it is not configured yet
   const [profile, setProfile] = useState<Profile | null>(cache);
   const [loadErr, setLoadErr] = useState("");
   const [f, setF] = useState({ fullName: "", username: "", email: "", phone: "", cur: "" });
@@ -155,10 +191,15 @@ export default function AccountProfileMenu() {
   const load = () => {
     setLoadErr("");
     api("/me/profile")
-      .then((p: Profile) => { cache = p; setProfile(p); })
-      .catch((e: any) => setLoadErr(messageOf(e, lang)));
+      .then((p: Profile) => { cache = p; setProfile(p); setSetup(""); })
+      .catch((e: any) => {
+        setLoadErr(messageOf(e, lang));
+        // With migration 023 missing the profile query fails on the new columns: a bare 5xx without any error code.
+        if (typeof e?.status === "number" && e.status >= 500 && e.status !== 503 && !e?.code) setSetup("migration");
+      });
   };
   useEffect(() => { if (!cache) load(); }, []);
+  useEffect(() => { setPath(location.pathname); }, []);
 
   // First visit on this device (no saved language): follow the language saved on the account.
   useEffect(() => {
@@ -168,28 +209,11 @@ export default function AccountProfileMenu() {
     if (saved === null && profile.preferredLanguage === "am" && lang === "en") toggle();
   }, [profile?.preferredLanguage]);
 
-  // Place the panel under the avatar, always inside the screen (works on 320 px phones and in wide headers).
-  useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
-    const place = () => {
-      const r = trigger.current!.getBoundingClientRect();
-      const vw = document.documentElement.clientWidth;
-      const width = Math.min(340, vw - 16);
-      setPos({ top: Math.round(r.bottom + 6), width, right: Math.max(8, Math.min(vw - r.right, vw - width - 8)) });
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [open]);
-
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent | TouchEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("touchstart", away);
     document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("touchstart", away); document.removeEventListener("keydown", esc); };
+    return () => document.removeEventListener("keydown", esc);
   }, [open]);
 
   // After a sign-in identity or password change the server has revoked every session: sign out (the button does it at once).
@@ -261,6 +285,7 @@ export default function AccountProfileMenu() {
       setF((o) => ({ ...o, cur: "" }));
       setMsg({ tone: "ok", text: s.saved });
     } catch (x: any) {
+      if (x?.code === "PASSWORD_CHECK_UNAVAILABLE") setSetup("key");
       const field = FIELD_OF[x?.code];
       if (field) setErr({ [field]: messageOf(x, lang) }); else setMsg({ tone: "bad", text: messageOf(x, lang) });
     } finally {
@@ -286,6 +311,7 @@ export default function AccountProfileMenu() {
       setPw({ cur: "", next: "", again: "" });
       if (r?.reauthRequired) setReauth(s.pwDone); else setMsg({ tone: "ok", text: s.saved });
     } catch (x: any) {
+      if (x?.code === "PASSWORD_CHECK_UNAVAILABLE") setSetup("key");
       const field = FIELD_OF[x?.code];
       if (field) setErr({ [field]: messageOf(x, lang) }); else setMsg({ tone: "bad", text: messageOf(x, lang) });
     } finally {
@@ -293,7 +319,11 @@ export default function AccountProfileMenu() {
     }
   };
 
-  const panelStyle: CSSProperties = { top: pos.top, right: pos.right, width: pos.width, maxHeight: `calc(100dvh - ${pos.top + 12}px)` };
+  const staffCtx = STAFF_PATH.test(path) || (!!profile && profile.role !== "customer"); // technical hints are for staff only
+  const home = HOME[role];
+  const close = () => setOpen(false);
+  const hint = staffCtx && setup ? (setup === "migration" ? s.setupMigration : s.setupKey) : "";
+  const title = view === "menu" || !profile || reauth ? s.account : view === "edit" ? s.profileInfo : s.changePw;
 
   return (
     <div className="apm" ref={box}>
@@ -303,86 +333,119 @@ export default function AccountProfileMenu() {
       </button>
 
       {open && (
-        <div className="apm-panel" role="dialog" aria-label={s.account} style={panelStyle}>
-          {reauth ? (
-            <div>
-              <p className="apm-note ok">{reauth}</p>
-              <button type="button" className="btn small block" onClick={() => logout()}>{s.signInAgain}</button>
+        <>
+          <div className="apm-back" onClick={close} aria-hidden="true" />
+          <aside className="apm-panel" role="dialog" aria-modal="true" aria-label={s.account}>
+            <div className="apm-bar">
+              <b>{title}</b>
+              <button type="button" className="apm-x" onClick={close} aria-label={s.close}>✕</button>
             </div>
-          ) : !profile ? (
-            <div>
-              <p className="muted" style={{ margin: 0 }}>{loadErr ? `${s.loadFail} ${loadErr}` : s.loading}</p>
-              {loadErr && <button type="button" className="btn small ghost block" style={{ marginTop: 8 }} onClick={load}>{s.retry}</button>}
-              <button type="button" className="btn small ghost block" style={{ marginTop: 8 }} onClick={() => logout()}>{s.logout}</button>
-            </div>
-          ) : view === "menu" ? (
-            <>
-              <div className="apm-head">
-                <span className={"apm-av big r-" + role}>{initialsOf(profile)}</span>
-                <div className="apm-who">
-                  <b>{profile.fullName || profile.username || s.account}</b>
-                  {profile.username && profile.fullName ? <span className="muted">@{profile.username}</span> : null}
-                  <span className={"apm-badge r-" + role}>{ROLE[lang][role] ?? role}</span>
+            <div className="apm-body">
+              {reauth ? (
+                <div>
+                  <p className="apm-note ok">{reauth}</p>
+                  <button type="button" className="btn small block" onClick={() => logout()}>{s.signInAgain}</button>
                 </div>
-              </div>
-              <div className="apm-contact">
-                <span>✉ {profile.email ? maskEmail(profile.email) : s.notSet}</span>
-                <span>☎ {profile.phone ? maskPhone(profile.phone) : s.notSet}</span>
-              </div>
-              <div className="apm-lang" role="group" aria-label={s.language}>
-                <span className="muted">{s.language}</span>
-                <span className="apm-seg">
-                  <button type="button" className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => pickLang("en")}>EN</button>
-                  <button type="button" className={lang === "am" ? "on" : ""} aria-pressed={lang === "am"} onClick={() => pickLang("am")}>AM</button>
-                </span>
-              </div>
-              <button type="button" className="btn small ghost block" onClick={goEdit}>{s.editProfile}</button>
-              <button type="button" className="btn small ghost block" onClick={goPassword}>{s.changePw}</button>
-              <button type="button" className="btn small red block" onClick={() => logout()}>{s.logout}</button>
-            </>
-          ) : view === "edit" ? (
-            <form onSubmit={saveProfile} noValidate>
-              <h4 className="apm-h">{s.editProfile}</h4>
-              <Field id="apm-name" label={s.fullName} error={err.fullName}>
-                <input id="apm-name" className="input" value={f.fullName} onChange={setField("fullName")} maxLength={80} autoComplete="name" />
-              </Field>
-              <Field id="apm-user" label={s.username} error={err.username}>
-                <input id="apm-user" className="input" value={f.username} onChange={setField("username")} maxLength={24} autoCapitalize="none" autoComplete="username" />
-              </Field>
-              <Field id="apm-mail" label={phoneOnly ? s.contactEmail : s.email} error={err.email}>
-                <input id="apm-mail" className="input" type="email" value={f.email} onChange={setField("email")} readOnly={emailLocked} autoCapitalize="none" autoComplete="email" />
-                {emailLocked && <span className="muted apm-hint">{s.fixedEmail}</span>}
-              </Field>
-              <Field id="apm-phone" label={s.phone} error={err.phone}>
-                <input id="apm-phone" className="input" inputMode="tel" value={f.phone} onChange={setField("phone")} autoComplete="tel" />
-                {phoneOnly && <span className="muted apm-hint">{s.phoneLogin}</span>}
-              </Field>
-              <Field id="apm-cur" label={s.currentPw} error={err.cur}>
-                <input id="apm-cur" className="input" type="password" value={f.cur} onChange={setField("cur")} autoComplete="current-password" />
-                <span className="muted apm-hint">{s.needPw}</span>
-              </Field>
-              {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
-              <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.save}</button>
-              <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
-            </form>
-          ) : (
-            <form onSubmit={savePassword} noValidate>
-              <h4 className="apm-h">{s.changePw}</h4>
-              <Field id="apm-pcur" label={s.currentPw} error={err.cur}>
-                <input id="apm-pcur" className="input" type="password" value={pw.cur} onChange={(e) => { setPw((o) => ({ ...o, cur: e.target.value })); setErr((o) => ({ ...o, cur: "" })); }} autoComplete="current-password" />
-              </Field>
-              <Field id="apm-pnew" label={s.newPw} error={err.next}>
-                <input id="apm-pnew" className="input" type="password" value={pw.next} onChange={(e) => { setPw((o) => ({ ...o, next: e.target.value })); setErr((o) => ({ ...o, next: "" })); }} autoComplete="new-password" />
-              </Field>
-              <Field id="apm-pagain" label={s.confirmPw} error={err.again}>
-                <input id="apm-pagain" className="input" type="password" value={pw.again} onChange={(e) => { setPw((o) => ({ ...o, again: e.target.value })); setErr((o) => ({ ...o, again: "" })); }} autoComplete="new-password" />
-              </Field>
-              {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
-              <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.updatePw}</button>
-              <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
-            </form>
-          )}
-        </div>
+              ) : !profile ? (
+                <div>
+                  <p className="muted" style={{ margin: 0 }}>{loadErr ? `${s.loadFail} ${loadErr}` : s.loading}</p>
+                  {hint && <p className="apm-setup" role="note">{hint}</p>}
+                  {loadErr && <button type="button" className="btn small ghost block" style={{ marginTop: 8 }} onClick={load}>{s.retry}</button>}
+                  <div style={{ marginTop: 8 }}><Row label={s.logout} tone="danger" onClick={() => logout()} /></div>
+                </div>
+              ) : view === "menu" ? (
+                <>
+                  <div className="apm-head">
+                    <span className={"apm-av big r-" + role}>{initialsOf(profile)}</span>
+                    <div className="apm-who">
+                      <b>{profile.fullName || profile.username || s.account}</b>
+                      {profile.username && profile.fullName ? <span className="muted">@{profile.username}</span> : null}
+                      <span className={"apm-badge r-" + role}>{ROLE[lang][role] ?? role}</span>
+                    </div>
+                  </div>
+                  <div className="apm-contact">
+                    <span>✉ {profile.email ? maskEmail(profile.email) : s.notSet}</span>
+                    <span>☎ {profile.phone ? maskPhone(profile.phone) : s.notSet}</span>
+                  </div>
+                  <div className="apm-lang" role="group" aria-label={s.language}>
+                    <span className="muted">{s.language}</span>
+                    <span className="apm-seg">
+                      <button type="button" className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => pickLang("en")}>EN</button>
+                      <button type="button" className={lang === "am" ? "on" : ""} aria-pressed={lang === "am"} onClick={() => pickLang("am")}>AM</button>
+                    </span>
+                  </div>
+
+                  {hint && <p className="apm-setup" role="note">{hint}</p>}
+
+                  <div className="apm-sec">{s.secAccount}</div>
+                  <Row label={s.profileInfo} hint={s.profileInfoHint} onClick={goEdit} />
+                  <Row label={s.changePw} hint={s.pwHint} onClick={goPassword} />
+
+                  {role === "customer" && (
+                    <>
+                      <div className="apm-sec">{s.secWallet}</div>
+                      <Row label={s.deposit} hint={s.depositHint} href="/wallet?tab=deposit" onClick={close} />
+                      <Row label={s.withdrawal} hint={s.withdrawalHint} href="/wallet?tab=withdraw" onClick={close} />
+                      <Row label={s.pending} hint={s.pendingHint} href="/wallet?tab=withdraw" onClick={close} />
+                      <Row label={s.payments} hint={s.paymentsHint} href="/history#payments" onClick={close} />
+                      <Row label={s.bets} hint={s.betsHint} href="/history#bets" onClick={close} />
+                    </>
+                  )}
+                  {home && path !== home && (
+                    <>
+                      <div className="apm-sec">{s.secStaff}</div>
+                      <Row label={s.dashboard} hint={ROLE[lang][role]} href={home} onClick={close} />
+                    </>
+                  )}
+
+                  <div style={{ height: 4 }} />
+                  <Row label={s.logout} hint={s.logoutHint} tone="danger" onClick={() => logout()} />
+                </>
+              ) : view === "edit" ? (
+                <form onSubmit={saveProfile} noValidate>
+                  <Field id="apm-name" label={s.fullName} error={err.fullName}>
+                    <input id="apm-name" className="input" value={f.fullName} onChange={setField("fullName")} maxLength={80} autoComplete="name" />
+                  </Field>
+                  <Field id="apm-user" label={s.username} error={err.username}>
+                    <input id="apm-user" className="input" value={f.username} onChange={setField("username")} maxLength={24} autoCapitalize="none" autoComplete="username" />
+                  </Field>
+                  <Field id="apm-mail" label={phoneOnly ? s.contactEmail : s.email} error={err.email}>
+                    <input id="apm-mail" className="input" type="email" value={f.email} onChange={setField("email")} readOnly={emailLocked} autoCapitalize="none" autoComplete="email" />
+                    {emailLocked && <span className="muted apm-hint">{s.fixedEmail}</span>}
+                  </Field>
+                  <Field id="apm-phone" label={s.phone} error={err.phone}>
+                    <input id="apm-phone" className="input" inputMode="tel" value={f.phone} onChange={setField("phone")} autoComplete="tel" />
+                    {phoneOnly && <span className="muted apm-hint">{s.phoneLogin}</span>}
+                  </Field>
+                  <Field id="apm-cur" label={s.currentPw} error={err.cur}>
+                    <input id="apm-cur" className="input" type="password" value={f.cur} onChange={setField("cur")} autoComplete="current-password" />
+                    <span className="muted apm-hint">{s.needPw}</span>
+                  </Field>
+                  {hint && <p className="apm-setup" role="note">{hint}</p>}
+                  {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
+                  <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.save}</button>
+                  <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
+                </form>
+              ) : (
+                <form onSubmit={savePassword} noValidate>
+                  <Field id="apm-pcur" label={s.currentPw} error={err.cur}>
+                    <input id="apm-pcur" className="input" type="password" value={pw.cur} onChange={(e) => { setPw((o) => ({ ...o, cur: e.target.value })); setErr((o) => ({ ...o, cur: "" })); }} autoComplete="current-password" />
+                  </Field>
+                  <Field id="apm-pnew" label={s.newPw} error={err.next}>
+                    <input id="apm-pnew" className="input" type="password" value={pw.next} onChange={(e) => { setPw((o) => ({ ...o, next: e.target.value })); setErr((o) => ({ ...o, next: "" })); }} autoComplete="new-password" />
+                  </Field>
+                  <Field id="apm-pagain" label={s.confirmPw} error={err.again}>
+                    <input id="apm-pagain" className="input" type="password" value={pw.again} onChange={(e) => { setPw((o) => ({ ...o, again: e.target.value })); setErr((o) => ({ ...o, again: "" })); }} autoComplete="new-password" />
+                  </Field>
+                  {hint && <p className="apm-setup" role="note">{hint}</p>}
+                  {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
+                  <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.updatePw}</button>
+                  <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
+                </form>
+              )}
+            </div>
+          </aside>
+        </>
       )}
     </div>
   );
@@ -398,7 +461,22 @@ const CSS = `
 .apm-av.r-customer{background:var(--accent-emerald,#2ee59d);color:var(--accent-emerald-ink,#042417)}
 .apm-av.r-sub_admin{background:var(--accent-gold,#f5b718);color:var(--accent-gold-ink,#171002)}
 .apm-av.r-super_admin{background:var(--accent-violet,#a78bfa);color:var(--accent-violet-ink,#170b2e)}
-.apm-panel{position:fixed;z-index:60;overflow:auto;box-sizing:border-box;background:var(--card,#11192e);color:var(--text,#f1f5f9);border:1px solid var(--line,#243356);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.35);text-align:left;display:flex;flex-direction:column;gap:8px}
+.apm-back{position:fixed;inset:0;z-index:59;background:rgba(0,0,0,.5)}
+.apm-panel{position:fixed;z-index:60;top:0;right:0;bottom:0;width:min(360px,100vw);box-sizing:border-box;background:var(--card,#11192e);color:var(--text,#f1f5f9);border-left:1px solid var(--line,#243356);box-shadow:-6px 0 18px rgba(0,0,0,.35);text-align:left;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.apm-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line,#243356);flex:none}
+.apm-bar b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apm-x{min-width:44px;min-height:44px;border:0;border-radius:10px;background:transparent;color:inherit;font-size:18px;cursor:pointer}
+.apm-body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px;display:flex;flex-direction:column;gap:8px}
+.apm-sec{margin:8px 2px 0;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#94a3b8)}
+.apm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;box-sizing:border-box;padding:8px 12px;border:1px solid var(--line,#243356);border-radius:12px;background:transparent;color:inherit;font:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.apm-row:focus-visible{outline:2px solid var(--accent-cyan,#38bdf8);outline-offset:2px}
+.apm-rt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.apm-rt b{font-size:14px}
+.apm-rt small{font-size:12px;color:var(--muted,#94a3b8);overflow-wrap:anywhere}
+.apm-go{flex:none;font-size:18px;color:var(--muted,#94a3b8)}
+.apm-row.danger{border-color:var(--accent-coral,#ff6b7a)}
+.apm-row.danger b,.apm-row.danger .apm-go{color:var(--accent-coral,#ff6b7a)}
+.apm-setup{margin:0;padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.4;border:1px solid var(--accent-gold,#f5b718);background:var(--accent-gold-soft,rgba(245,183,24,.12))}
 .apm-head{display:flex;align-items:center;gap:10px}
 .apm-who{display:flex;flex-direction:column;gap:3px;min-width:0}
 .apm-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -411,7 +489,6 @@ const CSS = `
 .apm-seg{display:inline-flex;border:1px solid var(--line,#243356);border-radius:10px;overflow:hidden}
 .apm-seg button{min-width:48px;min-height:36px;border:0;background:transparent;color:var(--text,#f1f5f9);font:700 13px system-ui,sans-serif;cursor:pointer}
 .apm-seg button.on{background:var(--accent-cyan,#38bdf8);color:var(--accent-cyan-ink,#041e2e)}
-.apm-h{margin:0;font-size:15px}
 .apm-f{display:flex;flex-direction:column;gap:2px}
 .apm-f .input{margin-bottom:0}
 .apm-l{font-size:12px;font-weight:600;color:var(--muted,#94a3b8)}
