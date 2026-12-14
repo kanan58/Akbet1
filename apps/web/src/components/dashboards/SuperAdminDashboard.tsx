@@ -19,6 +19,7 @@ import {
 import AdminStaffCoinPanel from "../../admin/SuperAdminDashboard";
 import { AdminAgentCoins } from "../AdminAgentCoins";
 import AdminAgentCycles from "../AdminAgentCycles";
+import { AdminCycleAlert, useCycleAlerts } from "../agentCycleKit";
 import dynamic from "next/dynamic";
 
 const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
@@ -583,10 +584,12 @@ function AuditLogsTab({ lang }: { lang: "en" | "am" }) {
 export default function SuperAdminDashboard() {
   const { t, lang } = useLang();
   const [tab, setTab] = useState("Overview");
+  const cycles = useCycleAlerts(tab); // re-checked on every tab change
+  const flagged = cycles.locked + cycles.warn + cycles.near;
   const tabs = [
     ["Overview", t("overview")],
     ["StaffSlots", lang === "en" ? "Staff Slots & Coin Requests" : "የሰራተኛ ቦታዎች እና ሳንቲም"],
-    ["AgentCoin", lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"],
+    ["AgentCoin", (lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም") + (flagged ? ` (${flagged})` : "")],
     ["Users", t("users")],
     ["Coins", t("coins")],
     ["Games", t("games")],
@@ -606,6 +609,7 @@ export default function SuperAdminDashboard() {
           <AccountProfileMenu />
         </div>
       </div>
+      {flagged > 0 && tab !== "AgentCoin" && <AdminCycleAlert locked={cycles.locked} warn={cycles.warn} near={cycles.near} onOpen={() => setTab("AgentCoin")} />}
       <div className="tabs">
         {tabs.map(([id, label]) => (
           <button key={id} className={"tab" + (tab === id ? " on" : "")} onClick={() => setTab(id)}>{label}</button>
@@ -618,7 +622,7 @@ export default function SuperAdminDashboard() {
           <AdminStaffCoinPanel />
         </>
       )}
-      {tab === "AgentCoin" && <AdminAgentCycles />}
+      {tab === "AgentCoin" && <AdminAgentCycles onChanged={cycles.reload} />}
       {tab === "Users" && <UsersAndRolesTab lang={lang} />}
       {tab === "Coins" && <CoinsTab lang={lang} />}
       {tab === "Games" && <GamesTab lang={lang} />}
