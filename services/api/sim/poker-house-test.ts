@@ -167,8 +167,8 @@ for (const game of P.POKER_GAMES) {
     const k = P.profitFactor(game, rtp);
     const got = P.rtpForFactor(game, k);
     // Three Card Poker: RTP steps slightly where the optimal strategy starts playing another hand.
-    // Three Card Poker cannot go below 50.44%: pushes return that much even when a win pays nothing (k = 0).
-    const floor = game === "three_card_poker" && k === 0;
+    // Neither game can go below P.minRtp: at k = 0 a win only returns the stake (Three Card Poker 50.44%, Pai Gow Poker 69.77%).
+    const floor = k === 0 && rtp < P.minRtp(game);
     if (!floor && Math.abs(got - rtp) > 0.02) { close = false; worst = `${rtp} -> k ${k} -> ${got.toFixed(4)}`; }
     if (k <= prev) mono = false;
     prev = k;
@@ -211,6 +211,23 @@ for (const game of P.POKER_GAMES) {
     const badPay = P.verifyPokerRound({ ...row, payout: (Number(row.payout) + 1).toFixed(2) });
     ok(`${game} ${decision}: verifies, and tampered cards or payout do not`, good.verified && !badCards.verified && !badPay.verified);
   }
+}
+
+// ---------------- lowest reachable RTP ----------------
+{
+  for (const game of P.POKER_GAMES) {
+    let negative = 0, missed = 0;
+    for (let r = 50; r <= 100; r += 0.5) {
+      const k = P.profitFactor(game, r);
+      if (k < 0) negative++;
+      if (r >= P.minRtp(game) && Math.abs(P.rtpForFactor(game, k) - r) > 0.05) missed++;
+    }
+    ok(`${game}: the profit factor is never negative for any RTP from 50 to 100`, negative === 0);
+    ok(`${game}: from minRtp (${P.minRtp(game)}) up, the configured RTP is reached (within 0.05)`, missed === 0);
+  }
+  ok("pai_gow_poker: RTP 60 gives factor 0 (it used to be -0.337, a win paying less than the stake)", P.profitFactor("pai_gow_poker", 60) === 0);
+  ok("minRtp: Three Card Poker about 50.4, Pai Gow Poker about 69.8", P.minRtp("three_card_poker") > 50.3 && P.minRtp("three_card_poker") < 50.6 && P.minRtp("pai_gow_poker") > 69.7 && P.minRtp("pai_gow_poker") < 69.9);
+  ok("the standard tables are unchanged (97.99 -> k 1, 97.33 -> k 0.95)", P.profitFactor("three_card_poker", 97.99) === 1 && P.profitFactor("pai_gow_poker", 97.33) === 0.95);
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall poker-house tests passed");
