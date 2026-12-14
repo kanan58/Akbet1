@@ -347,10 +347,16 @@ export function profitFactor(game: PokerGame, rtp: number): number {
     }
     k = lo;
   }
-  k = Math.round(k * 1e6) / 1e6;
+  k = Math.max(0, Math.round(k * 1e6) / 1e6); // never below 0: a winning hand always returns at least its stake
   factorCache.set(key, k);
   return k;
 }
+
+/**
+ * Lowest RTP the paytable can reach: profit factor 0, where a win only returns the stake. Below it the factor would have to go
+ * negative (a "win" paying less than the stake), so profitFactor stops at 0 and PUT /admin/games/:id refuses a lower RTP.
+ */
+export const minRtp = (game: PokerGame): number => Math.ceil(rtpForFactor(game, 0) * 100) / 100;
 
 // ---------------- the finished hand ----------------
 export type PokerDecision = "play" | "set" | "house_way" | "fold";

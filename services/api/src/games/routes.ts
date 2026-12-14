@@ -6,6 +6,7 @@ import * as E from "./engine.js";
 import * as A from "./arcade.js";
 import * as AG from "./arcadePlay.js";
 import * as PG from "./pokerPlay.js";
+import { isPokerGame, minRtp } from "./poker.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -275,6 +276,9 @@ adminGamesRouter.put("/:id", async (req, res) => {
     reason: z.string().min(3).max(200),
   }).parse(req.body);
   if (b.minBet > b.maxBet) throw new HttpError(400, "minBet cannot exceed maxBet");
+  // The poker paytables are fixed: below this RTP a winning hand would have to pay less than its stake.
+  const gid = String(req.params.id);
+  if (isPokerGame(gid) && b.rtp < minRtp(gid)) throw new HttpError(400, `RTP for this game cannot be below ${minRtp(gid)}`);
 
   await withTx(async (c) => {
     const prev = await c.query(
