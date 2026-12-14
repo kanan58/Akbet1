@@ -540,7 +540,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "keno" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>

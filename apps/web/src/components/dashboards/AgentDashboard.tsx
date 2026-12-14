@@ -7,7 +7,6 @@ import {
   Badge,
   EmptyState,
   FormField,
-  LangSwitch,
   LoadingState,
   MiniBarChart,
   Stat,
@@ -15,13 +14,17 @@ import {
   StatusNotice,
   ThemeSwitch,
   fmt,
-  logout,
   post,
   put,
   useLang,
 } from "../../ui";
 import AgentCoinDeskPanel from "../../admin/AgentDashboard";
 import { AgentCoinsPanel } from "../AgentCoinsPanel";
+import AgentCoinCycle from "../AgentCoinCycle";
+import { AgentCycleAlert, useCycleStatus } from "../agentCycleKit";
+import dynamic from "next/dynamic";
+
+const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
 const L = {
   en: {
@@ -61,7 +64,7 @@ const L = {
 export default function AgentDashboard() {
   const { t, lang } = useLang();
   const l = L[lang];
-  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk">("queue");
+  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk" | "agentcoin">("queue");
   const [q, setQ] = useState<any>(null);
   const [methods, setMethods] = useState<any[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
@@ -75,6 +78,7 @@ export default function AgentDashboard() {
   const [newPin, setNewPin] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const cycle = useCycleStatus(q); // re-checked every time the queue reloads (refresh, approve, reject)
 
   const load = async () => {
     try {
@@ -148,8 +152,7 @@ export default function AgentDashboard() {
             {t("refresh")}
           </button>
           <ThemeSwitch />
-          <LangSwitch />
-          <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
+          <AccountProfileMenu />
         </div>
       </div>
 
@@ -176,6 +179,8 @@ export default function AgentDashboard() {
         </>
       )}
 
+      {cycle && cycle.s !== "ok" && tab !== "agentcoin" && <AgentCycleAlert cycle={cycle} onOpen={() => setTab("agentcoin")} />}
+
       <div className="tabs">
         <button type="button" className={"tab" + (tab === "queue" ? " on" : "")} onClick={() => setTab("queue")}>
           {t("queue")} ({(q?.deposits?.length ?? 0) + (q?.withdrawals?.length ?? 0)})
@@ -186,10 +191,13 @@ export default function AgentDashboard() {
         <button type="button" className={"tab" + (tab === "coindesk" ? " on" : "")} onClick={() => setTab("coindesk")}>
           {lang === "en" ? "Coin Desk" : "የሳንቲም ጠረጴዛ"}
         </button>
+        <button type="button" className={"tab" + (tab === "agentcoin" ? " on" : "")} onClick={() => setTab("agentcoin")}>
+          {lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"}{cycle && cycle.s !== "ok" ? (cycle.s === "locked" ? " 🔒" : " ⚠️") : ""}
+        </button>
       </div>
 
       {msg && <StatusNotice tone={msg.ok ? "emerald" : "coral"} message={msg.text} />}
-      {!q && tab !== "coindesk" && <LoadingState message={t("loading")} />}
+      {!q && tab !== "coindesk" && tab !== "agentcoin" && <LoadingState message={t("loading")} />}
 
       {q && tab === "queue" && (
         <>
@@ -437,6 +445,8 @@ export default function AgentDashboard() {
           </div>
         </>
       )}
+
+      {tab === "agentcoin" && <AgentCoinCycle />}
 
       {tab === "coindesk" && (
         <>

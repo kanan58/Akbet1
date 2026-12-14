@@ -5,6 +5,8 @@ import * as G from "./play.js";
 import * as E from "./engine.js";
 import * as A from "./arcade.js";
 import * as AG from "./arcadePlay.js";
+import * as PG from "./pokerPlay.js";
+import { isPokerGame, minRtp } from "./poker.js";
 import { cached } from "../cache.js";
 import { logAdminAudit } from "../audit.js";
 
@@ -239,7 +241,40 @@ gamesRouter.post("/tank/cashout", async (req, res) => {
   res.json(await AG.tankCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps / keno / scratch round from its revealed seed and checks the HMAC proof.
+// ---------------------------------------------------------------------------------------------
+// House-Banked Poker: deal, then one decision. The path segment is the game id, so DISABLED_GAMES="pai_gow_poker" works.
+// ---------------------------------------------------------------------------------------------
+for (const game of ["three_card_poker", "pai_gow_poker"] as const) {
+  gamesRouter.get(`/${game}/odds`, async (_req, res) => {
+    const { rtp, maxPayout } = await arcadeInfo(game);
+    res.set("Cache-Control", "private, max-age=30");
+    res.json({ ...PG.pokerOdds(game, rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+  });
+  gamesRouter.post(`/${game}/deal`, async (req, res) => {
+    const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
+    res.json(await PG.pokerDeal(uid(req), game, b.amount, b.idempotencyKey));
+  });
+  gamesRouter.post(`/${game}/fold`, async (req, res) => {
+    const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+    res.json(await PG.pokerFold(uid(req), game, b.roundId, b.idempotencyKey));
+  });
+}
+gamesRouter.post("/three_card_poker/play", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await PG.threeCardPlay(uid(req), b.roundId, b.idempotencyKey));
+});
+// low = positions (0-6) of the two cards in the front hand.
+const lowCards = z.array(z.number().int().min(0).max(6)).length(2).refine((a) => a[0] !== a[1], "Pick two different cards");
+gamesRouter.post("/pai_gow_poker/set", async (req, res) => {
+  const b = roundId.extend({ low: lowCards, idempotencyKey: idem }).parse(req.body);
+  res.json(await PG.paiGowSet(uid(req), b.roundId, b.low, b.idempotencyKey));
+});
+gamesRouter.post("/pai_gow_poker/house-way", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await PG.paiGowHouseWay(uid(req), b.roundId, b.idempotencyKey));
+});
+
+// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / poker round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
   res.json(await AG.verifyArcadeRound(uid(req), id));
@@ -249,7 +284,7 @@ gamesRouter.get("/verify/:roundId", async (req, res) => {
 export const adminGamesRouter = Router();
 adminGamesRouter.get("/", async (_req, res) => {
   const q = await pool.query("select game_id, rtp, show_rtp, min_bet, max_bet, reason, updated_at from game_settings order by game_id");
-  res.json(q.rows);
+  res.json(q.rows.map((g) => ({ ...g, house_edge: (100 - Number(g.rtp)).toFixed(2) })));
 });
 // Super admin: the Tank winner return percentage (the game's RTP), 50 - 100 inclusive. Anything below 50 or above 100 is rejected with 400
 // (and the database CHECK on game_settings.rtp refuses it as well). The change is audited with the previous value and a reason, and it only
@@ -301,6 +336,9 @@ adminGamesRouter.put("/:id", async (req, res) => {
     reason: z.string().min(3).max(200),
   }).parse(req.body);
   if (b.minBet > b.maxBet) throw new HttpError(400, "minBet cannot exceed maxBet");
+  // The poker paytables are fixed: below this RTP a winning hand would have to pay less than its stake.
+  const gid = String(req.params.id);
+  if (isPokerGame(gid) && b.rtp < minRtp(gid)) throw new HttpError(400, `RTP for this game cannot be below ${minRtp(gid)}`);
 
   await withTx(async (c) => {
     const prev = await c.query(
