@@ -304,7 +304,160 @@ export async function hiloExpire(c: PoolClient, r: any): Promise<"cashedOut" | "
 }
 
 // =====================================================================================
-// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch, both poker games).
+// Tank (multi-step round: start -> advance ... -> cash out, clear all stages, or lose)
+// =====================================================================================
+// Same transaction rules as Hi-Lo: wallet row first, then the round; ledger 'bet' on start, 'win' on settlement (or 'refund' for an
+// abandoned round that never cleared a stage); one open Tank round per player (one_open_round index); the payout percent used is
+// the game_settings rtp frozen into rtp_used when the round starts, so a later change by the super admin never touches open rounds.
+async function tankSettle(c: PoolClient, r: any, st: A.TankState, end: A.TankEnd, key?: string) {
+  const s = await settings(c, "tank");
+  const userId = r.user_id as string;
+  const rtp = Number(r.rtp_used);
+  const bet = Number(r.bet);
+
+  let payout = 0;
+  let status: E.RoundStatus = "lost";
+  const mult = A.tankSettledMultiplier(rtp, end, st.stage);
+  if (end === "expired" && st.stage === 0) {
+    // The player never cleared a stage: stake goes back as a 'refund' (not counted as wagered turnover).
+    await refundVoidedBet(c, userId, bet, r.id);
+    payout = bet;
+    status = "push";
+  } else if (end !== "loss") {
+    payout = Math.min(money(bet * mult), s.maxPayout);
+    await credit(c, userId, payout, r.id);
+    status = E.roundStatus(payout, bet);
+  }
+
+  const outcome = A.canonical({ steps: st.steps, stages: st.stage, end, multiplier: mult });
+  const proof = A.signArcadeProof(st.seed, r.id, "tank", outcome, rtp);
+  const payload = {
+    roundId: r.id,
+    game: "tank",
+    bet,
+    status,
+    won: status === "won",
+    push: status === "push",
+    payout,
+    outcome,
+    ...outcome,
+    proof,
+    balance: await balanceOf(c, userId),
+  };
+  if (key) st.last = { key, payload };
+  await finish(c, r, status, payout, mult, st, outcome, proof, payload);
+  return payload;
+}
+
+async function tankDedupStart(c: PoolClient, userId: string, ex: any, amount: number) {
+  if (ex.game_id !== "tank" || Number(ex.bet) !== amount) throw keyConflict();
+  const bal = await balanceOf(c, userId);
+  if (ex.status === "open") {
+    const q = await c.query("select rtp_used from game_rounds where id = $1", [ex.id]);
+    return { ...A.tankOpenView({ roundId: ex.id, bet: Number(ex.bet), rtp: Number(q.rows[0].rtp_used), state: ex.state, balance: bal }), deduplicated: true };
+  }
+  return { ...ex.response_payload, balance: bal, deduplicated: true };
+}
+
+async function tankStartOnce(userId: string, amount: number, idempotencyKey?: string) {
+  return tx(async (c) => {
+    await lockWallet(c, userId);
+    const ex = await findIdempotent(c, userId, idempotencyKey);
+    if (ex) return tankDedupStart(c, userId, ex, amount);
+
+    const s = await settings(c, "tank");
+    await assertCanPlay(c, userId);
+    checkBet(amount, s);
+
+    const roundId = randomUUID();
+    await debit(c, userId, amount, roundId);
+
+    const { seed, seedHash } = A.createRoundSeed();
+    const state: A.TankState = { seed, seedHash, stage: 0, steps: [] };
+    const payload = A.tankOpenView({ roundId, bet: amount, rtp: s.rtp, state, balance: await balanceOf(c, userId) });
+    // one_open_round (user_id, game_id) makes a second open Tank round impossible.
+    await c.query(
+      `insert into game_rounds(id, user_id, game_id, bet, status, state, rtp_used, idempotency_key, response_payload)
+       values ($1,$2,'tank',$3,'open',$4::jsonb,$5,$6,$7::jsonb)`,
+      [roundId, userId, amount, JSON.stringify(state), s.rtp, idempotencyKey ?? null, JSON.stringify(payload)],
+    );
+    return payload;
+  });
+}
+
+export async function tankStart(userId: string, amount: number, idempotencyKey?: string) {
+  try {
+    return await tankStartOnce(userId, amount, idempotencyKey);
+  } catch (e: any) {
+    if (idempotencyKey && e instanceof HttpError && e.status === 409 && e.code !== "IDEMPOTENCY_CONFLICT") {
+      const again = await tx(async (c) => {
+        await lockWallet(c, userId);
+        const ex = await findIdempotent(c, userId, idempotencyKey);
+        return ex ? tankDedupStart(c, userId, ex, amount) : null;
+      });
+      if (again) return again;
+    }
+    throw e;
+  }
+}
+
+// Plays the next stage. Its roll is fixed by the round seed (stage number = nonce), so it cannot depend on when or how often this is called.
+export async function tankAdvance(userId: string, roundId: string, idempotencyKey?: string) {
+  return tx(async (c) => {
+    await lockWallet(c, userId);
+    const r = await lockRound(c, userId, roundId, "tank");
+    const st: A.TankState = r.state;
+    if (idempotencyKey && st.last?.key === idempotencyKey) {
+      return { ...(st.last.payload as object), balance: await balanceOf(c, userId), deduplicated: true };
+    }
+    if (r.status !== "open") throw new HttpError(400, "Round already finished");
+
+    const stage = st.stage + 1;
+    if (stage > A.TANK_STAGES) throw new HttpError(400, "All stages are cleared");
+    const win = A.tankSurvives(st.seed, r.id, stage);
+    st.steps.push({ stage, win });
+    if (!win) return tankSettle(c, r, st, "loss", idempotencyKey);
+
+    st.stage = stage;
+    if (stage >= A.TANK_STAGES) return tankSettle(c, r, st, "clear", idempotencyKey);
+    const s = await settings(c, "tank");
+    // At the published max win the round cashes out by itself: no more risk, no clamped odds.
+    if (money(Number(r.bet) * A.tankMultiplier(Number(r.rtp_used), stage)) >= s.maxPayout) return tankSettle(c, r, st, "cap", idempotencyKey);
+
+    const view = A.tankOpenView({ roundId: r.id, bet: Number(r.bet), rtp: Number(r.rtp_used), state: st });
+    if (idempotencyKey) st.last = { key: idempotencyKey, payload: view };
+    await c.query("update game_rounds set state = $2 where id = $1", [r.id, st]);
+    return { ...view, balance: await balanceOf(c, userId) };
+  });
+}
+
+export async function tankCashout(userId: string, roundId: string, idempotencyKey?: string) {
+  return tx(async (c) => {
+    await lockWallet(c, userId);
+    const r = await lockRound(c, userId, roundId, "tank");
+    const st: A.TankState = r.state;
+    if (idempotencyKey && st.last?.key === idempotencyKey) {
+      return { ...(st.last.payload as object), balance: await balanceOf(c, userId), deduplicated: true };
+    }
+    if (r.status !== "open") throw new HttpError(400, "Round already finished");
+    if (st.stage < 1) throw new HttpError(400, "Clear at least one stage first");
+    return tankSettle(c, r, st, "cashout", idempotencyKey);
+  });
+}
+
+// Used by play.ts: GET /games/active (resume after reload) and the abandoned-round sweep.
+export const tankResume = (r: any) =>
+  A.tankOpenView({ roundId: r.id, bet: Number(r.bet), rtp: Number(r.rtp_used), state: r.state });
+
+// Abandoned round (caller holds the round lock): cashed out at the stage reached, or refunded if no stage was cleared.
+export async function tankExpire(c: PoolClient, r: any): Promise<"cashedOut" | "refunded"> {
+  const st: A.TankState = r.state;
+  await tankSettle(c, r, st, "expired");
+  return st.stage ? "cashedOut" : "refunded";
+}
+
+// =====================================================================================
+// Verification of a finished round (own rounds only). Re-derives the outcome from the revealed seed (Mines, Limbo, Hi-Lo, RPS, Keno, Scratch, Tank, both poker games).
 // =====================================================================================
 export async function verifyArcadeRound(userId: string, roundId: string) {
   const q = await pool.query(
@@ -315,7 +468,7 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   const r = q.rows[0];
   const isMines = r.game_id === "mines";
   if (!isMines && !isPokerGame(r.game_id) && !A.isArcadeGame(r.game_id)) {
-    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
+    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, tank, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
   }
   if (r.status === "open" || !r.round_proof) throw new HttpError(400, "The seed is revealed when the round finishes");
   const proof = r.round_proof as E.RoundProof;
@@ -346,6 +499,12 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
     const expected = A.scratchStoredMultiplier(r.result);
     payoutConsistent = expected !== null && Math.abs(Number(r.multiplier) - expected) < 1e-9 &&
       Number(r.payout) <= money(Number(r.bet) * expected) + 0.005;
+  }
+  // Tank: the stored multiplier must be the one in the signed outcome (recomputed above from the seed and rtp) and the payout can
+  // never exceed bet x multiplier (the published max win may lower it; a refunded round pays the stake back).
+  if (r.game_id === "tank") {
+    const m = Number(r.result?.multiplier);
+    payoutConsistent = Math.abs(Number(r.multiplier) - m) < 1e-9 && Number(r.payout) <= money(Number(r.bet) * m) + 0.005;
   }
   return {
     roundId,

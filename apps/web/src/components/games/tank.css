@@ -1,0 +1,33 @@
+/* Tank: canvas battlefield, stage pills, D-pad and fire button. No images: everything is drawn with canvas shapes and CSS.
+   Colours come from the app theme variables (light and dark). */
+.tk-field { position: relative; width: 100%; max-width: 360px; margin: 6px auto 8px; border: 2px solid var(--line, #2a3342); border-radius: 10px; overflow: hidden; background: #0b0f17; }
+.tk-field canvas { display: block; width: 100%; height: auto; aspect-ratio: 1 / 1; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: none; }
+.tk-banner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; padding: 8px;
+  background: rgba(8, 12, 20, .62); color: #fff; font-weight: 800; font-size: 20px; letter-spacing: .02em; pointer-events: none; }
+.tk-banner small { font-size: 13px; font-weight: 600; opacity: .9; }
+.tk-banner.win { color: #34d399; }
+.tk-banner.lose { color: #f87171; }
+.tk-banner.clear { color: #fcd34d; background: rgba(8, 12, 20, .38); }
+.tk-info { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 13px; margin: 2px 0 6px; }
+.tk-info b { font-variant-numeric: tabular-nums; }
+
+.tk-pills { display: flex; gap: 4px; overflow-x: auto; padding: 2px 0 6px; -webkit-overflow-scrolling: touch; }
+.tk-pill { flex: 0 0 auto; min-width: 30px; height: 30px; padding: 0 4px; border-radius: 8px; border: 1px solid var(--line, #2a3342); background: transparent; color: inherit;
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.tk-pill:disabled { cursor: default; }
+.tk-pill.done { background: var(--green, #34d399); color: #07130d; border-color: transparent; }
+.tk-pill.now { outline: 2px solid var(--gold, #fcd34d); outline-offset: 1px; }
+.tk-pill.dim { opacity: .55; }
+.tk-peek { font-size: 12px; opacity: .85; margin: 0 0 8px; min-height: 16px; }
+
+.tk-pad { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: center; margin: 6px 0; }
+.tk-dpad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 4px; justify-content: center; user-select: none; -webkit-user-select: none; }
+.tk-dpad button { border-radius: 12px; border: 1px solid var(--line, #2a3342); background: rgba(127, 127, 127, .14); color: inherit; font-size: 20px; line-height: 1; touch-action: none; }
+.tk-dpad button:active { background: rgba(127, 127, 127, .35); }
+.tk-dpad .u { grid-area: 1 / 2; } .tk-dpad .l { grid-area: 2 / 1; } .tk-dpad .r { grid-area: 2 / 3; } .tk-dpad .d { grid-area: 3 / 2; }
+.tk-fire { height: 96px; border-radius: 50%; width: 96px; justify-self: center; border: 3px solid rgba(255, 255, 255, .25); background: #dc2626; color: #fff; font-weight: 800; font-size: 15px; touch-action: manipulation; }
+.tk-fire:disabled { background: #6b7280; opacity: .7; }
+.tk-fire:not(:disabled):active { transform: scale(.96); }
+.tk-fair { font-size: 11px; opacity: .75; word-break: break-all; margin-top: 8px; }
+@media (max-width: 380px) { .tk-dpad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(3, 46px); } .tk-fire { width: 84px; height: 84px; } }
+@media (prefers-reduced-motion: reduce) { .tk-fire:not(:disabled):active { transform: none; } }

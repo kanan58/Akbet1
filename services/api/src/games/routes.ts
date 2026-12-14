@@ -127,7 +127,7 @@ gamesRouter.post("/mines/cashout", async (req, res) => res.json(await G.minesCas
 
 // ---------------------------------------------------------------------------------------------
 // Arcade games: Limbo, Hi-Lo, Rock Paper Scissors, Keno, Scratch. All randomness, odds and payouts are decided on the server.
-// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch".
+// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch,tank".
 // ---------------------------------------------------------------------------------------------
 
 // Read-only quote data (settings only, no wallet access). Cached like the dice odds.
@@ -222,6 +222,25 @@ gamesRouter.post("/hilo/cashout", async (req, res) => {
   res.json(await AG.hiloCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
+// Tank: start a round, advance stage by stage (1 - 15) or cash out. The server rolls every stage from the round seed.
+gamesRouter.get("/tank/config", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("tank");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ stages: A.TANK_STAGES, ladder: A.tankLadder(rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/tank/start", async (req, res) => {
+  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.tankStart(uid(req), b.amount, b.idempotencyKey));
+});
+gamesRouter.post("/tank/advance", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.tankAdvance(uid(req), b.roundId, b.idempotencyKey));
+});
+gamesRouter.post("/tank/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.tankCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
 // ---------------------------------------------------------------------------------------------
 // House-Banked Poker: deal, then one decision. The path segment is the game id, so DISABLED_GAMES="pai_gow_poker" works.
 // ---------------------------------------------------------------------------------------------
@@ -255,7 +274,7 @@ gamesRouter.post("/pai_gow_poker/house-way", async (req, res) => {
   res.json(await PG.paiGowHouseWay(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / poker round from its revealed seed and checks the HMAC proof.
+// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / poker round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
   res.json(await AG.verifyArcadeRound(uid(req), id));
@@ -266,6 +285,47 @@ export const adminGamesRouter = Router();
 adminGamesRouter.get("/", async (_req, res) => {
   const q = await pool.query("select game_id, rtp, show_rtp, min_bet, max_bet, reason, updated_at from game_settings order by game_id");
   res.json(q.rows.map((g) => ({ ...g, house_edge: (100 - Number(g.rtp)).toFixed(2) })));
+});
+// Super admin: the Tank winner return percentage (the game's RTP), 50 - 100 inclusive. Anything below 50 or above 100 is rejected with 400
+// (and the database CHECK on game_settings.rtp refuses it as well). The change is audited with the previous value and a reason, and it only
+// applies to rounds started afterwards: an open round keeps the percent it started with (game_rounds.rtp_used).
+adminGamesRouter.get("/tank/payout", async (_req, res) => {
+  const q = await pool.query("select rtp, updated_by, reason, updated_at from game_settings where game_id = 'tank'");
+  if (!q.rowCount) throw new HttpError(404, "Game not found");
+  res.json({ payoutPercent: Number(q.rows[0].rtp), min: A.TANK_PAYOUT_MIN, max: A.TANK_PAYOUT_MAX, updatedBy: q.rows[0].updated_by, reason: q.rows[0].reason, updatedAt: q.rows[0].updated_at });
+});
+adminGamesRouter.put("/tank/payout", async (req, res) => {
+  const b = z.object({
+    payoutPercent: z.number({ invalid_type_error: "payoutPercent must be a number", required_error: "payoutPercent is required" }),
+    reason: z.string().trim().min(3).max(200),
+  }).parse(req.body);
+  let percent: number;
+  try { percent = A.tankPayoutPercent(b.payoutPercent); }
+  catch (e: any) { throw new HttpError(400, e.message, "INVALID_PAYOUT_PERCENT"); }
+
+  const out = await withTx(async (c) => {
+    const prev = await c.query(
+      "select game_id, rtp, show_rtp, min_bet, max_bet, reason from game_settings where game_id = 'tank' for update");
+    if (!prev.rowCount) throw new HttpError(404, "Game not found");
+    const after = (await c.query(
+      `update game_settings set rtp=$1, reason=$2, updated_by=$3, updated_at=now()
+       where game_id='tank'
+       returning game_id, rtp, show_rtp, min_bet, max_bet, reason`,
+      [percent, b.reason, uid(req)],
+    )).rows[0];
+    await c.query("insert into audit_log(actor, action, details) values ($1,'game_settings',$2)",
+      [uid(req), JSON.stringify({ game: "tank", payoutPercent: percent, previousPayoutPercent: Number(prev.rows[0].rtp), reason: b.reason })]);
+    await logAdminAudit(c, {
+      actorId: uid(req),
+      actorRole: req.user!.role,
+      action: "update_tank_payout_percent",
+      targetId: "tank",
+      beforeState: prev.rows[0],
+      afterState: after,
+    });
+    return { previous: Number(prev.rows[0].rtp), current: Number(after.rtp) };
+  });
+  res.json({ ok: true, payoutPercent: out.current, previousPayoutPercent: out.previous });
 });
 adminGamesRouter.put("/:id", async (req, res) => {
   const b = z.object({

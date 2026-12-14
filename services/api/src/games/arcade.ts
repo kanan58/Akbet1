@@ -14,7 +14,7 @@ import { createRng } from "./fair.js";
 import { createRoundSeed, floor2, signRoundProof, verifyRoundProof, type RoundProof } from "./engine.js";
 
 export { createRoundSeed };
-export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch"] as const;
+export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch", "tank"] as const;
 export type ArcadeGame = (typeof ARCADE_GAMES)[number];
 export const isArcadeGame = (g: string): g is ArcadeGame => (ARCADE_GAMES as readonly string[]).includes(g);
 
@@ -61,6 +61,7 @@ export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string,
       const re = scratch(rtp, seed, roundId);
       return JSON.stringify(re.detail.grid) === JSON.stringify(outcome.grid) && re.detail.win === outcome.win && re.detail.symbol === outcome.symbol;
     }
+    if (game === "tank") return recomputeTank(seed, roundId, rtp, outcome);
     // hilo: every dealt card must match its draw index, and every step must be consistent with those cards.
     const cards: Card[] = outcome.cards;
     if (!Array.isArray(cards) || !cards.length) return false;
@@ -394,6 +395,106 @@ export function kenoStoredMultiplier(rtp: number, outcome: any): number | null {
     const table = outcome.risk !== undefined ? kenoPaytableV2(rtp, n, outcome.risk) : kenoPaytable(rtp, n);
     return Number.isInteger(k) ? (table[k] ?? null) : null;
   } catch { return null; }
+}
+
+// ---------- Tank (stages 1 - 15, cash out any time) ----------
+// The player's tank fights through up to TANK_STAGES stages. Before each stage the player decides: advance (risk it) or cash out.
+// Stage k is survived with probability TANK_SURVIVE[k-1] (93% at stage 1, 2 points lower per stage, 65% at stage 15). The roll for
+// stage k is createRng(seed, roundId, k).next(), fixed by the committed seed before the round starts, so advancing, cashing out
+// or the timing of a request can never change it, and nothing the client sends is used.
+// Paying k cleared stages: multiplier(k) = floor2(rtp / 100 / P(clear k stages)). Because the multiplier is the RTP divided by the
+// chance of reaching it, every stopping strategy has the same expected return, exactly the configured payout percent (50 - 100).
+export const TANK_STAGES = 15;
+export const TANK_SURVIVE: readonly number[] = Array.from({ length: TANK_STAGES }, (_, i) => (93 - 2 * i) / 100);
+// Super admin payout percent (the winner return percentage = game_settings.rtp): 50 - 100 inclusive, at most 2 decimals.
+export const TANK_PAYOUT_MIN = 50;
+export const TANK_PAYOUT_MAX = 100;
+export function tankPayoutPercent(n: unknown): number {
+  if (typeof n !== "number" || !Number.isFinite(n)) throw new RangeError("payoutPercent must be a number");
+  if (n < TANK_PAYOUT_MIN || n > TANK_PAYOUT_MAX) throw new RangeError(`Payout percent must be between ${TANK_PAYOUT_MIN} and ${TANK_PAYOUT_MAX}`);
+  if (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6) throw new RangeError("Use at most 2 decimal places");
+  return Math.round(n * 100) / 100;
+}
+export type TankEnd = "loss" | "cashout" | "clear" | "cap" | "expired";
+export const TANK_ENDS: readonly TankEnd[] = ["loss", "cashout", "clear", "cap", "expired"];
+
+export const tankRoll = (seed: string, roundId: string, stage: number): number => createRng(seed, roundId, stage).next();
+export const tankSurvives = (seed: string, roundId: string, stage: number): boolean => tankRoll(seed, roundId, stage) < TANK_SURVIVE[stage - 1]!;
+// Chance of clearing the first `stage` stages in a row (stage 0 = 1).
+export function tankClearChance(stage: number): number {
+  let p = 1;
+  for (let i = 0; i < stage; i++) p *= TANK_SURVIVE[i]!;
+  return p;
+}
+// Multiplier after `stage` cleared stages. 0 before the first one.
+export function tankMultiplier(rtp: number, stage: number): number {
+  if (!Number.isInteger(stage) || stage < 0 || stage > TANK_STAGES) throw new RangeError(`stage must be 0 - ${TANK_STAGES}`);
+  return stage === 0 ? 0 : floor2(rtp / 100 / tankClearChance(stage));
+}
+// The whole ladder for the odds endpoint / the game screen.
+export const tankLadder = (rtp: number) =>
+  Array.from({ length: TANK_STAGES }, (_, i) => ({
+    stage: i + 1,
+    surviveChance: Math.round(TANK_SURVIVE[i]! * 10000) / 100,
+    clearChance: Math.floor(tankClearChance(i + 1) * 1e6) / 1e4,
+    multiplier: tankMultiplier(rtp, i + 1),
+  }));
+
+export interface TankStep { stage: number; win: boolean }
+export interface TankState {
+  seed: string; seedHash: string;
+  stage: number;                               // stages cleared so far
+  steps: TankStep[];
+  last?: { key: string; payload: unknown };    // result of the latest keyed action (idempotent retries)
+}
+// What the player may see while the round is open. Never contains the seed or a future roll.
+export function tankOpenView(p: { roundId: string; bet: number; rtp: number; state: TankState; balance?: string | number }) {
+  const s = p.state;
+  const next = s.stage < TANK_STAGES
+    ? { stage: s.stage + 1, surviveChance: Math.round(TANK_SURVIVE[s.stage]! * 10000) / 100, multiplier: tankMultiplier(p.rtp, s.stage + 1) }
+    : null;
+  return {
+    roundId: p.roundId,
+    game: "tank",
+    status: "open",
+    bet: p.bet,
+    stage: s.stage,
+    stages: TANK_STAGES,
+    multiplier: tankMultiplier(p.rtp, s.stage),
+    canCashout: s.stage > 0,
+    next,
+    steps: s.steps,
+    seedHash: s.seedHash,
+    ...(p.balance !== undefined ? { balance: p.balance } : {}),
+  };
+}
+// The multiplier a finished round must have been settled with: 0 after a loss, 1 for a refunded round, else the ladder value.
+export const tankSettledMultiplier = (rtp: number, end: TankEnd, cleared: number): number =>
+  end === "loss" ? 0 : end === "expired" && cleared === 0 ? 1 : tankMultiplier(rtp, cleared);
+
+// outcome = { steps, stages (cleared), end, multiplier }. Every roll must be what the seed gives for that stage.
+export function recomputeTank(seed: string, roundId: string, rtp: number, outcome: any): boolean {
+  try {
+    const steps: TankStep[] = outcome.steps;
+    const end: TankEnd = outcome.end;
+    if (!Array.isArray(steps) || !TANK_ENDS.includes(end) || steps.length > TANK_STAGES) return false;
+    let cleared = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i]!;
+      if (st.stage !== i + 1) return false;                              // stages are played in order, none skipped
+      if (st.win !== tankSurvives(seed, roundId, st.stage)) return false; // the roll is the seed's roll
+      if (st.win) cleared++;
+      else if (i !== steps.length - 1) return false;                      // nothing after a loss
+    }
+    const lost = steps.length > 0 && !steps[steps.length - 1]!.win;
+    if ((end === "loss") !== lost) return false;
+    if (outcome.stages !== cleared) return false;
+    if (end === "clear" && cleared !== TANK_STAGES) return false;
+    if ((end === "cashout" || end === "cap") && cleared < 1) return false;
+    return outcome.multiplier === tankSettledMultiplier(rtp, end, cleared);
+  } catch {
+    return false;
+  }
 }
 
 // ---------- Scratch ----------
