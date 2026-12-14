@@ -25,6 +25,8 @@ function Detail({ agent, onBack, onChanged }: { agent: AgentRow; onBack: () => v
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const key = useRef(newKey());   // one key per settle attempt: a double tap or a retry can never settle twice
 
+  const settleable = Number(ledger.data?.currentCycle.commissionTotal ?? 0) > 0;
+
   const settle = async () => {
     if (busy) return;
     setBusy(true); setMsg(null);
@@ -49,25 +51,27 @@ function Detail({ agent, onBack, onChanged }: { agent: AgentRow; onBack: () => v
       </div>
       {msg && <div className={msg.ok ? "acy-banner acy-b-ok" : "acy-e"} role={msg.ok ? "status" : "alert"}>{msg.text}</div>}
       <LedgerView ledger={ledger} staff />
-      <div className="acy-card">
-        {!ask ? (
-          <button type="button" className="acy-btn" disabled={busy || ledger.state === "loading"} onClick={() => setAsk(true)}>{l.settle}</button>
-        ) : (
-          <div style={{ display: "grid", gap: 8 }}>
-            <p style={{ margin: 0 }}>{l.settleAsk}</p>
-            <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder={l.settleNote} aria-label={l.settleNote} />
-            <div className="acy-actions">
-              <button type="button" className="acy-btn acy-danger" disabled={busy} onClick={settle}>{busy ? l.loading : l.confirm}</button>
-              <button type="button" className="acy-btn acy-ghost" disabled={busy} onClick={() => setAsk(false)}>{l.cancel}</button>
+      {settleable ? (
+        <div className="acy-card">
+          {!ask ? (
+            <button type="button" className="acy-btn" disabled={busy || ledger.state === "loading"} onClick={() => setAsk(true)}>{l.settle}</button>
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>
+              <p style={{ margin: 0 }}>{l.settleAsk}</p>
+              <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder={l.settleNote} aria-label={l.settleNote} />
+              <div className="acy-actions">
+                <button type="button" className="acy-btn acy-danger" disabled={busy} onClick={settle}>{busy ? l.loading : l.confirm}</button>
+                <button type="button" className="acy-btn acy-ghost" disabled={busy} onClick={() => setAsk(false)}>{l.cancel}</button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      ) : ledger.data && <p className="acy-sub">{l.nothing}</p>}
     </section>
   );
 }
 
-export default function AdminAgentCycles() {
+export default function AdminAgentCycles({ onChanged }: { onChanged?: () => void }) {
   const { lang } = useLang();
   const l = L[lang];
   const [data, setData] = useState<Listing | null>(null);
@@ -90,7 +94,7 @@ export default function AdminAgentCycles() {
   }, [data, q]);
 
   const current = open && data ? data.agents.find((a) => a.agentId === open) : null;
-  if (current) return <Detail agent={current} onBack={() => setOpen(null)} onChanged={load} />;
+  if (current) return <Detail agent={current} onBack={() => setOpen(null)} onChanged={() => { load(); onChanged?.(); }} />;
 
   return (
     <section className="acy" aria-label={l.title}>

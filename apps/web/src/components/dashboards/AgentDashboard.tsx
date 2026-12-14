@@ -21,6 +21,7 @@ import {
 import AgentCoinDeskPanel from "../../admin/AgentDashboard";
 import { AgentCoinsPanel } from "../AgentCoinsPanel";
 import AgentCoinCycle from "../AgentCoinCycle";
+import { AgentCycleAlert, useCycleStatus } from "../agentCycleKit";
 import dynamic from "next/dynamic";
 
 const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
@@ -77,6 +78,7 @@ export default function AgentDashboard() {
   const [newPin, setNewPin] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const cycle = useCycleStatus(q); // re-checked every time the queue reloads (refresh, approve, reject)
 
   const load = async () => {
     try {
@@ -177,6 +179,8 @@ export default function AgentDashboard() {
         </>
       )}
 
+      {cycle && cycle.s !== "ok" && tab !== "agentcoin" && <AgentCycleAlert cycle={cycle} onOpen={() => setTab("agentcoin")} />}
+
       <div className="tabs">
         <button type="button" className={"tab" + (tab === "queue" ? " on" : "")} onClick={() => setTab("queue")}>
           {t("queue")} ({(q?.deposits?.length ?? 0) + (q?.withdrawals?.length ?? 0)})
@@ -188,7 +192,7 @@ export default function AgentDashboard() {
           {lang === "en" ? "Coin Desk" : "የሳንቲም ጠረጴዛ"}
         </button>
         <button type="button" className={"tab" + (tab === "agentcoin" ? " on" : "")} onClick={() => setTab("agentcoin")}>
-          {lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"}
+          {lang === "en" ? "Agent Coin" : "የወኪል ሳንቲም"}{cycle && cycle.s !== "ok" ? (cycle.s === "locked" ? " 🔒" : " ⚠️") : ""}
         </button>
       </div>
 

@@ -9,6 +9,7 @@ import { fmt, useLang } from "../ui";
 
 export const CYCLE_TARGET = 50000;
 export const CYCLE_WARN = 40000;
+export const CYCLE_NEAR = 36000; // heads-up at 90% of the warning level (display only)
 export const PAGE_SIZE = 20;
 
 export type CycleRow = {
@@ -34,6 +35,8 @@ export const L = {
     deposit: "Deposit", commission: "+5%", runTotal: "Cycle total", more: "Load more", loadingMore: "Loading…",
     warnT: "Warning: 40,000 reached", warnB: "Your cycle passed 40,000 coins. The limit is 50,000.",
     limitT: "Limit reached: 50,000", limitB: "New deposits are paused. A Super Admin must settle your cycle.",
+    nearT: "Heads-up: approaching 40,000", nearB: "coins left before the 40,000 warning.", near: "Near 40,000", view: "View",
+    nothing: "Nothing to settle in this cycle yet.", saAlert: "Agent cycle alerts",
     ok: "OK", w40: "40,000 warning", l50: "50,000 limit", back: "← Agents", agents: "Agents", search: "Search name, email or phone",
     noAgents: "No agents found.", noMatch: "No matching agent.", tapHint: "Tap an agent for details", alertStatus: "Alert status",
     alertAt: "Warned at", lockedAt: "Locked at", none: "none", settle: "Settle & reset cycle", settleAsk: "Close this cycle and start a new one at 0? The agent is unlocked.",
@@ -47,6 +50,8 @@ export const L = {
     deposit: "ተቀማጭ", commission: "+5%", runTotal: "የዙር ድምር", more: "ተጨማሪ ጫን", loadingMore: "በመጫን ላይ…",
     warnT: "ማስጠንቀቂያ፡ 40,000 ደርሷል", warnB: "ዙርዎ ከ40,000 ሳንቲም አልፏል። ገደቡ 50,000 ነው።",
     limitT: "ገደብ ደርሷል፡ 50,000", limitB: "አዲስ ተቀማጭ ታግዷል። ሱፐር አድሚን ዙርዎን ማጽዳት አለበት።",
+    nearT: "ቅድመ ማሳሰቢያ፡ ወደ 40,000 እየተቃረበ ነው", nearB: "ሳንቲም ለ40,000 ማስጠንቀቂያ ቀርቷል።", near: "ወደ 40,000 ቀርቧል", view: "ይመልከቱ",
+    nothing: "በዚህ ዙር እስካሁን የሚጸዳ የለም።", saAlert: "የወኪል ዙር ማንቂያዎች",
     ok: "መደበኛ", w40: "40,000 ማስጠንቀቂያ", l50: "50,000 ገደብ", back: "← ወኪሎች", agents: "ወኪሎች", search: "ስም፣ ኢሜይል ወይም ስልክ ፈልግ",
     noAgents: "ወኪል አልተገኘም።", noMatch: "ተመሳሳይ ወኪል የለም።", tapHint: "ለዝርዝር ወኪል ይንኩ", alertStatus: "የማንቂያ ሁኔታ",
     alertAt: "የተጠነቀቀበት", lockedAt: "የታገደበት", none: "የለም", settle: "ዙሩን አጽዳ እና እንደገና ጀምር", settleAsk: "ይህን ዙር ዘግቶ አዲስ ዙር በ0 ይጀምር? ወኪሉ ይፈታል።",
@@ -55,9 +60,9 @@ export const L = {
   },
 };
 
-export type Status = "ok" | "warn" | "locked";
+export type Status = "ok" | "near" | "warn" | "locked";
 export const statusOf = (total: number, warned: boolean, locked: boolean): Status =>
-  locked || total >= CYCLE_TARGET ? "locked" : warned || total >= CYCLE_WARN ? "warn" : "ok";
+  locked || total >= CYCLE_TARGET ? "locked" : warned || total >= CYCLE_WARN ? "warn" : total >= CYCLE_NEAR ? "near" : "ok";
 
 export const CSS = `
 .acy{display:grid;gap:12px;font-size:15px;line-height:1.4}
@@ -72,11 +77,13 @@ export const CSS = `
 .acy-bar{display:block;width:100%;height:16px;margin:8px 0 2px}
 .acy-banner{border-radius:12px;padding:10px 12px;border:1px solid}
 .acy-banner b{display:block}
+.acy-n{border-color:#f59e0b;border-style:dashed;background:rgba(245,158,11,.12)}
 .acy-w{background:#78350f;color:#fef3c7;border-color:#f59e0b}
 .acy-l{background:#7f1d1d;color:#fee2e2;border-color:#f43f5e}
 .acy-e{background:#7f1d1d;color:#fee2e2;border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
 .acy-badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;border:1px solid;white-space:nowrap}
 .acy-b-ok{background:#064e3b;color:#a7f3d0;border-color:#10b981}
+.acy-b-near{border-color:#f59e0b;border-style:dashed}
 .acy-b-warn{background:#78350f;color:#fde68a;border-color:#f59e0b}
 .acy-b-locked{background:#7f1d1d;color:#fecdd3;border-color:#f43f5e}
 .acy-row{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:9px 0;border-top:1px solid rgba(127,127,127,.25)}
@@ -102,7 +109,7 @@ export const whenText = when;
 /** Progress toward 50,000 with a tick at 40,000. Inline SVG, no external assets. */
 export function CycleBar({ total, status, label }: { total: number; status: Status; label: string }) {
   const pct = Math.max(0, Math.min(100, (total / CYCLE_TARGET) * 100));
-  const fill = status === "locked" ? "#f43f5e" : status === "warn" ? "#f59e0b" : "#10b981";
+  const fill = status === "locked" ? "#f43f5e" : status === "warn" ? "#f59e0b" : status === "near" ? "#eab308" : "#10b981";
   return (
     <svg className="acy-bar" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label={label}>
       <rect x="0" y="1" width="100" height="6" rx="3" fill="rgba(127,127,127,.35)" />
@@ -114,11 +121,12 @@ export function CycleBar({ total, status, label }: { total: number; status: Stat
 
 export function StatusBadge({ s, lang }: { s: Status; lang: "en" | "am" }) {
   const l = L[lang];
-  return <span className={"acy-badge acy-b-" + s}>{s === "locked" ? l.l50 : s === "warn" ? l.w40 : l.ok}</span>;
+  return <span className={"acy-badge acy-b-" + s}>{s === "locked" ? l.l50 : s === "warn" ? l.w40 : s === "near" ? l.near : l.ok}</span>;
 }
 
-export function Banners({ s, lang }: { s: Status; lang: "en" | "am" }) {
+export function Banners({ s, total, lang }: { s: Status; total: number; lang: "en" | "am" }) {
   const l = L[lang];
+  if (s === "near") return <div className="acy-banner acy-n" role="status"><b>{l.nearT}</b>{fmt(CYCLE_WARN - total)} {l.nearB}</div>;
   if (s === "locked") return <div className="acy-banner acy-l" role="alert"><b>{l.limitT}</b>{l.limitB}</div>;
   if (s === "warn") return <div className="acy-banner acy-w" role="status"><b>{l.warnT}</b>{l.warnB}</div>;
   return null;
@@ -187,7 +195,7 @@ export function LedgerView({ ledger, staff }: { ledger: ReturnType<typeof useLed
   const s = statusOf(total, c.alert40kTriggered, c.isLocked50k);
   return (
     <>
-      <Banners s={s} lang={lang} />
+      <Banners s={s} total={total} lang={lang} />
       <div className="acy-card">
         <div className="acy-k">{l.cycleTotal} · {l.cycleNo} {c.cycleNo} <StatusBadge s={s} lang={lang} /></div>
         <div className="acy-big">{fmt(total)} <span className="acy-sub">{l.of} {fmt(CYCLE_TARGET)}</span></div>
@@ -228,4 +236,66 @@ export function LedgerView({ ledger, staff }: { ledger: ReturnType<typeof useLed
       </div>
     </>
   );
+}
+
+/** The agent's cycle status for the dashboard itself. Reloads when `refresh` changes; a failed check keeps the last answer. */
+export function useCycleStatus(refresh: unknown) {
+  const [cycle, setCycle] = useState<{ total: number; s: Status } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api("/agent/cycle/commission?limit=1").then((d: Ledger) => {
+      if (!live) return;
+      const c = d.currentCycle, total = Number(c.commissionTotal);
+      setCycle({ total, s: statusOf(total, c.alert40kTriggered, c.isLocked50k) });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [refresh]);
+  return cycle;
+}
+
+/** How many agents are locked, warned or approaching, for the Super Admin dashboard itself. */
+export function useCycleAlerts(refresh: unknown) {
+  const [counts, setCounts] = useState({ locked: 0, warn: 0, near: 0 });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    api("/super-admin/agent-cycles").then((d: any) => {
+      if (!live) return;
+      const n = { ok: 0, locked: 0, warn: 0, near: 0 };
+      for (const a of d.agents ?? []) n[statusOf(Number(a.cycle.cycleAccumulated), a.cycle.alert40kTriggered, a.cycle.isLocked50k)]++;
+      setCounts({ locked: n.locked, warn: n.warn, near: n.near });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [refresh, tick]);
+  return { ...counts, reload: () => setTick((t) => t + 1) };
+}
+
+/** Banner above the tabs; the whole banner opens the Agent Coin view. */
+export function AlertButton({ s, title, text, onOpen }: { s: Status; title: string; text: string; onOpen: () => void }) {
+  const { lang } = useLang();
+  const tone = s === "locked" ? "acy-l" : s === "warn" ? "acy-w" : "acy-n";
+  return (
+    <div className="acy" role={s === "locked" ? "alert" : "status"} style={{ marginBottom: 10 }}>
+      <AcyStyle />
+      <button type="button" className={"acy-banner " + tone} onClick={onOpen} style={{ width: "100%", textAlign: "left", font: "inherit", cursor: "pointer", color: s === "near" ? "inherit" : undefined }}>
+        <b>{title}</b>{text} <u>{L[lang].view} ›</u>
+      </button>
+    </div>
+  );
+}
+
+export function AgentCycleAlert({ cycle, onOpen }: { cycle: { total: number; s: Status }; onOpen: () => void }) {
+  const { lang } = useLang();
+  const l = L[lang];
+  const { s, total } = cycle;
+  const title = s === "locked" ? l.limitT : s === "warn" ? l.warnT : l.nearT;
+  const text = s === "locked" ? l.limitB : s === "warn" ? l.warnB : `${fmt(CYCLE_WARN - total)} ${l.nearB}`;
+  return <AlertButton s={s} title={title} text={text} onOpen={onOpen} />;
+}
+
+export function AdminCycleAlert({ locked, warn, near, onOpen }: { locked: number; warn: number; near: number; onOpen: () => void }) {
+  const { lang } = useLang();
+  const l = L[lang];
+  const text = [locked && `${l.l50}: ${locked}`, warn && `${l.w40}: ${warn}`, near && `${l.near}: ${near}`].filter(Boolean).join(" · ");
+  return <AlertButton s={locked ? "locked" : warn ? "warn" : "near"} title={l.saAlert} text={text} onOpen={onOpen} />;
 }
