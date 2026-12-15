@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import "./globals.css";
 import { GuardBanner } from "../src/ui";
+import SiteFooter from "../src/components/SiteFooter";
 
 const appName = process.env.NEXT_PUBLIC_APP_NAME || "AKbet";
 export const metadata = { title: appName, description: appName };
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <div className="testbar">TEST MODE · play money only · no real deposits or withdrawals · የሙከራ ሁነታ</div>
         )}
         {children}
+        <SiteFooter />
         <GuardBanner />
       </body>
     </html>
