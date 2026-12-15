@@ -6,6 +6,7 @@ import { api, API_CONFIGURED } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
 import { diceSummary } from "./diceInfo";
 import BetChips from "../BetChips";
+import GameGrid from "./GameGrid";
 import VerifyRound, { canVerify } from "./VerifyRound";
 import {
   AmountPresets,
@@ -431,13 +432,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
           <Link href="/games" className="btn small ghost">← {l.allGames}</Link>
         </div>
       ) : (
-        <div className="scroll">
-          {GAMES.map(([g, ic]) => (
-            <button type="button" key={g} className={"tab" + (g === game ? " on" : "")} onClick={() => choose(g)}>
-              {ic} {gname(g)}
-            </button>
-          ))}
-        </div>
+        <GameGrid layout="strip" ids={GAMES.map(([id]) => id)} lang={lang} nameOf={gname} onSelect={choose} activeId={game} />
       )}
 
       <div style={{ marginBottom: 10 }}>

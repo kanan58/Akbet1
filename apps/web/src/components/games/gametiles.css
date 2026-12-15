@@ -1,0 +1,38 @@
+.gt-wrap { margin-bottom: 12px; }
+.gt-label { margin: 6px 0 6px; font-size: 12px; font-weight: 800; color: var(--text-secondary, inherit); letter-spacing: .04em; text-transform: uppercase; }
+.gt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 8px; }
+.gt-strip { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; margin-bottom: 4px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.gt-strip .gt { flex: 0 0 112px; scroll-snap-align: start; }
+@media (max-width: 420px) { .gt-grid { gap: 8px; } }
+@media (min-width: 720px) { .gt-grid { grid-template-columns: repeat(4, 1fr); } }
+.gt { position: relative; min-width: 0; }
+.gt-main { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text-primary); text-align: center; text-decoration: none; cursor: pointer; font: inherit; -webkit-tap-highlight-color: transparent; transition: transform .18s cubic-bezier(.34, 1.56, .64, 1); }
+.gt-main:hover { text-decoration: none; }
+.gt-main:active { transform: scale(.93); }
+.gt-media { position: relative; display: block; aspect-ratio: 6 / 5; border-radius: 16px; overflow: hidden; background: linear-gradient(135deg, var(--bg-surface), var(--bg-elevated)); box-shadow: 0 2px 8px rgba(0, 0, 0, .28), inset 0 0 0 1.5px rgba(255, 255, 255, .22); transition: box-shadow .2s; }
+.gt-media:not(.ready)::before { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .14) 50%, transparent 80%); background-size: 200% 100%; animation: gt-sk 1.2s linear infinite; }
+@keyframes gt-sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.gt-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.gt-media.ready img { opacity: 1; }
+.gt-emoji { position: absolute; inset: 0; display: grid; place-items: center; font-size: 40px; }
+.gt-shade { position: absolute; inset: auto 0 0 0; height: 42%; background: linear-gradient(to top, rgba(0, 0, 0, .6), transparent); pointer-events: none; }
+.gt-play { position: absolute; left: 50%; bottom: 6px; transform: translate(-50%, 6px); padding: 3px 10px; border-radius: 999px; background: var(--accent-gold); color: var(--accent-gold-ink); font-size: 11px; font-weight: 900; letter-spacing: .04em; opacity: 0; transition: opacity .18s, transform .18s; white-space: nowrap; pointer-events: none; }
+.gt-main:hover .gt-play, .gt-main:focus-visible .gt-play, .gt.on .gt-play { opacity: 1; transform: translate(-50%, 0); }
+.gt-main:hover .gt-media, .gt-main:focus-visible .gt-media { box-shadow: 0 0 0 2px var(--accent-gold), 0 0 16px rgba(255, 200, 60, .45), inset 0 0 0 1.5px rgba(255, 255, 255, .3); }
+.gt.on .gt-media { box-shadow: 0 0 0 2.5px var(--accent-gold), 0 0 18px rgba(255, 200, 60, .55), inset 0 0 0 1.5px rgba(255, 255, 255, .3); }
+.gt-main:focus-visible { outline: none; }
+.gt-name { display: block; margin-top: 5px; font-size: 12px; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-badge { position: absolute; top: 6px; left: 6px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 5px; border-radius: 999px; font-size: 9.5px; font-weight: 900; letter-spacing: .05em; color: #fff; pointer-events: none; box-shadow: 0 0 10px currentColor; animation: gt-glow 2s ease-in-out infinite; }
+.gt-badge.b-hot { background: linear-gradient(135deg, #ff5a1f, #e11d48); color: #ff7a45; }
+.gt-badge.b-popular { background: linear-gradient(135deg, #8b5cf6, #6366f1); color: #a78bfa; }
+.gt-badge.b-new { background: linear-gradient(135deg, #10b981, #059669); color: #34d399; }
+.gt-badge svg { color: #fff; }
+.gt-badge { text-shadow: 0 1px 1px rgba(0, 0, 0, .4); }
+@keyframes gt-glow { 50% { box-shadow: 0 0 3px currentColor; } }
+.gt-fav { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .38); color: #fff; cursor: pointer; transition: transform .15s; }
+.gt-fav:active { transform: scale(.8); }
+.gt-fav.on { color: #ff4d6d; }
+@media (prefers-reduced-motion: reduce) {
+  .gt-main, .gt-play, .gt-media img { transition: none; }
+  .gt-media:not(.ready)::before, .gt-badge { animation: none; }
+}

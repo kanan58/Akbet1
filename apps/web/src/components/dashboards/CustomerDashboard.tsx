@@ -17,22 +17,10 @@ import {
 } from "../../ui";
 import dynamic from "next/dynamic";
 
+import GameGrid from "../games/GameGrid";
 const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr: false });
 
-const GAMES = [
-  ["multi-hot-5", "🔥", "tone-gold"],
-  ["dice", "🎲", "tone-cyan"],
-  ["coinflip", "🪙", "tone-gold"],
-  ["wheel", "🎡", "tone-violet"],
-  ["plinko", "🔵", "tone-cyan"],
-  ["crash", "🚀", "tone-emerald"],
-  ["mines", "💣", "tone-coral"],
-  ["limbo", "📈", "tone-emerald"],
-  ["hilo", "🃏", "tone-violet"],
-  ["rps", "✊", "tone-gold"],
-  ["keno", "🎱", "tone-cyan"],
-  ["scratch", "🎟️", "tone-coral"],
-] as const;
+const GAME_IDS = ["multi-hot-5", "dice", "coinflip", "wheel", "plinko", "crash", "mines", "limbo", "hilo", "rps", "keno", "scratch"];
 
 const L = {
   en: {
@@ -153,14 +141,7 @@ export default function CustomerDashboard() {
       </div>
 
       <h3>{t("popular")}</h3>
-      <div className="grid3">
-        {GAMES.map(([g, ic, tone]) => (
-          <Link key={g} href={g === "multi-hot-5" ? "/games/multi-hot-5" : `/games?g=${g}`} className={`tile ${tone}`}>
-            <span className="ic">{ic}</span>
-            <span>{t(g)}</span>
-          </Link>
-        ))}
-      </div>
+      <GameGrid ids={GAME_IDS} lang={lang} nameOf={(g) => t(g)} hrefOf={(g) => (g === "multi-hot-5" ? "/games/multi-hot-5" : `/games?g=${g}`)} />
 
       <h3 style={{ marginTop: 18 }}>{l.recentActivity}</h3>
       <div className="card">
