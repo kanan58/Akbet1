@@ -67,7 +67,7 @@ function StageThumb({ stage }: { stage: number }) {
 }
 
 /** Floating analog stick: it appears under the thumb, wherever the thumb lands in the zone. */
-function Joystick({ onDir, label, hint }: { onDir: (d: Dir | null) => void; label: string; hint: string }) {
+function Joystick({ onDir, label, hint }: { onDir: (d: Dir | null, power?: number) => void; label: string; hint: string }) {
   const [stick, setStick] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
   const origin = useRef<{ id: number; x: number; y: number } | null>(null);
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -82,7 +82,8 @@ function Joystick({ onDir, label, hint }: { onDir: (d: Dir | null) => void; labe
     if (!o || o.id !== e.pointerId) return;
     const dx = e.clientX - o.x, dy = e.clientY - o.y, len = Math.hypot(dx, dy), k = len > 40 ? 40 / len : 1;
     setStick((s) => (s ? { ...s, dx: dx * k, dy: dy * k } : s));
-    onDir(len < 10 ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0);
+    // 12 px dead zone, then speed grows with the push (40-100%); the dominant axis picks the direction
+    onDir(len < 12 ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 1 : 3) : dy > 0 ? 2 : 0, 0.4 + 0.6 * Math.min(1, (len - 12) / 28));
   };
   const up = (e: ReactPointerEvent) => {
     if (origin.current?.id !== e.pointerId) return;
@@ -120,6 +121,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
   const game = useRef<Game>(newGame(1, "show"));
   const fx = useRef(newFx());
   const held = useRef<Dir | null>(null);
+  const heldPower = useRef(1);
   const trigger = useRef(false);
   const hideMe = useRef(false);
   const stillRef = useRef(false);
@@ -184,7 +186,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
       const g = game.current, playing = g.mode === "play" && runRef.current !== "off";
       const fps = playing ? (stillRef.current ? 20 : 30) : stillRef.current ? 4 : 15;
       if (now - last < 1000 / fps - 2) return;
-      const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
+      const dt = Math.min(0.05, last ? (now - last) / 1000 : 0);
       last = now;
       const ctx = canvasRef.current?.getContext("2d");
       if (!ctx) return;
@@ -193,7 +195,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
         if (fx.current.freeze > 0) fx.current.freeze -= dt; // hit-stop
         else {
           if (trigger.current && g.mode === "play") fire(g);
-          update(g, dt, held.current);
+          update(g, dt, held.current, heldPower.current);
           consume();
         }
         stepFx(fx.current, dt);
@@ -339,7 +341,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
   const shootDown = () => { if (runRef.current !== "on") return; trigger.current = true; fire(game.current); consume(); };
   const shootUp = () => { trigger.current = false; };
 
-  const onDir = useCallback((d: Dir | null) => { held.current = d; }, []);
+  const onDir = useCallback((d: Dir | null, power = 1) => { held.current = d; heldPower.current = power; }, []);
 
   const keysRef = useRef({ attack, shootDown, shootUp, togglePause, dropBomb });
   keysRef.current = { attack, shootDown, shootUp, togglePause, dropBomb };
@@ -353,7 +355,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
     const down = (e: KeyboardEvent) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
-      if (k in dirs) { e.preventDefault(); pressed = [...pressed.filter((p) => p !== k), k]; held.current = dirs[k]!; }
+      if (k in dirs) { e.preventDefault(); pressed = [...pressed.filter((p) => p !== k), k]; held.current = dirs[k]!; heldPower.current = 1; }
       else if (k === " " || k === "enter") {
         if (tabRef.current === "arcade" && runRef.current === "on") { e.preventDefault(); if (!e.repeat) keysRef.current.shootDown(); }
         else if (tabRef.current === "battle" && phaseRef.current === "ready") { e.preventDefault(); if (!e.repeat) void keysRef.current.attack(); }

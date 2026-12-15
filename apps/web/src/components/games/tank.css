@@ -79,3 +79,4 @@
 }
 @media (max-height: 420px) { .tk-fire { width: 86px; height: 86px; } .tk-right .zx-note { font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { .tk-combo { animation: none; } .tk-fire:not(:disabled):active { transform: none; } }
+@media (max-width: 340px) { .tk-fire { width: 86px; height: 86px; font-size: 15px; } .tk-stick { min-height: 140px; } .tk-base { width: 88px; height: 88px; margin: -44px 0 0 -44px; } .tk-base i { left: 22px; top: 22px; } .tk-utils button, .tk-tabs button, .tk-view { padding: 0 8px; } .zx-v { font-size: 24px; } }
