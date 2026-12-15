@@ -1,14 +1,17 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+// @ts-ignore  this project has no @types/react-dom; createPortal is used only to mount the drawer on <body>
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import { api } from "../lib/firebase";
 import { emailProblem, friendly, passwordProblem } from "../lib/authErrors";
 import { normalizePhone } from "../lib/phone";
 import { logout, useLang } from "../ui";
 
-// Account menu in the upper-right corner of every dashboard header (customer, agent, sub-admin, super admin).
-// Built for 2G / EDGE: one component, plain CSS (inline below), no images, no icon fonts, no extra libraries. The avatar is
-// drawn from the person's initials. The profile is fetched once per page load and cached (GET /me/profile, ~0.5 KB).
-//   GET   /me/profile          read the own profile
+// "My Account" drawer. Opened from the avatar in the upper-right header of every dashboard (customer, agent, sub-admin,
+// super admin) and from the "Account" item of the customer bottom navigation (variant="nav").
+// Built for 2G / EDGE and 320 px phones: one component, inline CSS, inline SVG, no images, no extra libraries.
+//   GET   /me/profile          read the own profile (once per page load, cached)
 //   PATCH /me/profile          full_name, username, email, phone, preferred_language (email / phone need the current password)
 //   POST  /me/change-password  current + new password
 // When the server answers reauthRequired the sign-in identity or password changed and every session was revoked:
@@ -20,18 +23,21 @@ type Profile = {
   fullName: string | null;
   username: string | null;
   email: string | null;
+  emailVerified?: boolean;
   phone: string | null;
+  phoneVerified?: boolean;
   preferredLanguage: string;
   loginMethod: "email" | "phone";
   emailEditable: boolean;
 };
 type Msg = { tone: "ok" | "bad"; text: string } | null;
-type View = "menu" | "edit" | "password";
+type View = "home" | "info" | "edit" | "password";
+type Hint = "migration" | "api" | "pwkey" | null;
 
 const patch = (path: string, body: object) => api(path, { method: "PATCH", body: JSON.stringify(body) });
 const postJson = (path: string, body: object) => api(path, { method: "POST", body: JSON.stringify(body) });
 
-let cache: Profile | null = null; // survives opening / closing the menu and tab switches inside the dashboard
+let cache: Profile | null = null; // survives opening / closing the drawer and tab switches inside the dashboard
 
 const ROLE: Record<Lang, Record<string, string>> = {
   en: { customer: "Customer", agent: "Agent", sub_admin: "Sub-Admin", super_admin: "Super Admin" },
@@ -40,30 +46,48 @@ const ROLE: Record<Lang, Record<string, string>> = {
 
 const T: Record<Lang, Record<string, string>> = {
   en: {
-    account: "My account", loading: "Loading...", retry: "Try again", loadFail: "Could not load your profile.",
-    fullName: "Full name", username: "Username", email: "Email", contactEmail: "Contact email", phone: "Phone", language: "Language",
-    editProfile: "Edit profile", changePw: "Change password", logout: "Log out", back: "Back", close: "Close",
+    myAccount: "My Account", account: "Account", close: "Close", back: "Back", loading: "Loading...", retry: "Try again",
+    loadFail: "Could not load your profile.", language: "Language", notSet: "Not set",
+    profileInfo: "Profile info", changePw: "Change password", logout: "Log out", edit: "Edit", cancel: "Cancel",
+    walletGroup: "Wallet & history", accountGroup: "Account", statusGroup: "Account status",
+    deposit: "Deposit", withdrawal: "Withdrawal", pendingWd: "Pending withdrawals", payHistory: "Payments history", betHistory: "Betting history",
+    pendingN: "pending", role: "Role", status: "Status", active: "Active", signIn: "Sign-in", byEmail: "Email", byPhone: "Phone number",
+    emailLbl: "Email", phoneLbl: "Phone", verified: "Verified", unverified: "Not verified", fixed: "Fixed by the server",
+    fullName: "Full name", username: "Username", contactEmail: "Contact email",
     save: "Save changes", saving: "Saving...", saved: "Saved.", nothing: "Nothing to save.",
     currentPw: "Current password", newPw: "New password", confirmPw: "Repeat new password", updatePw: "Update password",
     needPw: "Enter your current password to change your email or phone.", mismatch: "The new passwords do not match.",
     nameBad: "Name: 2-80 letters (spaces, . ' - allowed).", userBad: "Username: 3-24 characters, a-z, 0-9, _ or .",
     phoneBad: "Enter a valid Ethiopian mobile number.", noClear: "This field cannot be emptied.",
-    fixedEmail: "This email is fixed.", phoneLogin: "You sign in with your phone number. It will change your sign-in.",
-    notSet: "Not set", reauth: "Your sign-in details changed. You will be signed out now. Sign in again to continue.",
+    fixedEmail: "This email is fixed.", phoneLogin: "You sign in with your phone number. Changing it changes your sign-in.",
+    reauth: "Your sign-in details changed. You will be signed out now. Sign in again to continue.",
     pwDone: "Password changed. You will be signed out now. Sign in again with the new password.", signInAgain: "Sign in again",
+    hintMigration: "The profile service is not ready. Ask the administrator to apply database migration 023 and redeploy the API.",
+    hintApi: "The profile endpoints are not on the API yet. Deploy the latest API version.",
+    hintPw: "Password checks are not set up on the server (FIREBASE_WEB_API_KEY is missing). Email, phone and password changes are unavailable until it is set.",
+    hintFriendly: "This feature is not available right now. Please try again later.",
   },
   am: {
-    account: "የእኔ መለያ", loading: "በመጫን ላይ...", retry: "እንደገና ሞክር", loadFail: "መገለጫዎን መጫን አልተቻለም።",
-    fullName: "ሙሉ ስም", username: "የተጠቃሚ ስም", email: "ኢሜይል", contactEmail: "የመገናኛ ኢሜይል", phone: "ስልክ", language: "ቋንቋ",
-    editProfile: "መገለጫ አርትዕ", changePw: "የይለፍ ቃል ቀይር", logout: "ውጣ", back: "ተመለስ", close: "ዝጋ",
+    myAccount: "የእኔ መለያ", account: "መለያ", close: "ዝጋ", back: "ተመለስ", loading: "በመጫን ላይ...", retry: "እንደገና ሞክር",
+    loadFail: "መገለጫዎን መጫን አልተቻለም።", language: "ቋንቋ", notSet: "አልተሞላም",
+    profileInfo: "የመገለጫ መረጃ", changePw: "የይለፍ ቃል ቀይር", logout: "ውጣ", edit: "አርትዕ", cancel: "ተው",
+    walletGroup: "ቦርሳ እና ታሪክ", accountGroup: "መለያ", statusGroup: "የመለያ ሁኔታ",
+    deposit: "ገንዘብ አስገባ", withdrawal: "ገንዘብ አውጣ", pendingWd: "በመጠባበቅ ላይ ያሉ ማውጣቶች", payHistory: "የክፍያ ታሪክ", betHistory: "የውርርድ ታሪክ",
+    pendingN: "በመጠባበቅ ላይ", role: "ሚና", status: "ሁኔታ", active: "ንቁ", signIn: "መግቢያ", byEmail: "ኢሜይል", byPhone: "ስልክ ቁጥር",
+    emailLbl: "ኢሜይል", phoneLbl: "ስልክ", verified: "የተረጋገጠ", unverified: "አልተረጋገጠም", fixed: "በአገልጋዩ የተወሰነ",
+    fullName: "ሙሉ ስም", username: "የተጠቃሚ ስም", contactEmail: "የመገናኛ ኢሜይል",
     save: "ለውጦችን አስቀምጥ", saving: "በማስቀመጥ ላይ...", saved: "ተቀምጧል።", nothing: "የሚቀመጥ ለውጥ የለም።",
     currentPw: "የአሁኑ የይለፍ ቃል", newPw: "አዲስ የይለፍ ቃል", confirmPw: "አዲሱን የይለፍ ቃል ድገም", updatePw: "የይለፍ ቃል አዘምን",
     needPw: "ኢሜይል ወይም ስልክ ለመቀየር የአሁኑን የይለፍ ቃል ያስገቡ።", mismatch: "አዲሶቹ የይለፍ ቃሎች አይመሳሰሉም።",
     nameBad: "ስም፡ ከ2 እስከ 80 ፊደላት (ክፍት ቦታ፣ . ' - ይፈቀዳል)።", userBad: "የተጠቃሚ ስም፡ 3-24 ቁምፊ፣ a-z፣ 0-9፣ _ ወይም .",
     phoneBad: "ትክክለኛ የኢትዮጵያ ሞባይል ቁጥር ያስገቡ።", noClear: "ይህ መስክ ባዶ ሊሆን አይችልም።",
     fixedEmail: "ይህ ኢሜይል ቋሚ ነው።", phoneLogin: "በስልክ ቁጥርዎ ነው የሚገቡት። መቀየር የመግቢያዎን ይቀይራል።",
-    notSet: "አልተሞላም", reauth: "የመግቢያ መረጃዎ ተቀይሯል። አሁን ይወጣሉ። ለመቀጠል እንደገና ይግቡ።",
+    reauth: "የመግቢያ መረጃዎ ተቀይሯል። አሁን ይወጣሉ። ለመቀጠል እንደገና ይግቡ።",
     pwDone: "የይለፍ ቃል ተቀይሯል። አሁን ይወጣሉ። በአዲሱ የይለፍ ቃል እንደገና ይግቡ።", signInAgain: "እንደገና ግባ",
+    hintMigration: "የመገለጫ አገልግሎቱ ዝግጁ አይደለም። አስተዳዳሪው የዳታቤዝ ማሻሻያ 023 እንዲተገብር እና API እንደገና እንዲያሰማራ ይጠይቁ።",
+    hintApi: "የመገለጫ አገልግሎቶች በAPI ላይ ገና የሉም። የቅርብ ጊዜውን የAPI ስሪት ያሰማሩ።",
+    hintPw: "የይለፍ ቃል ማረጋገጫ በአገልጋዩ ላይ አልተዘጋጀም (FIREBASE_WEB_API_KEY የለም)። እስኪዘጋጅ ድረስ ኢሜይል፣ ስልክ እና የይለፍ ቃል መቀየር አይቻልም።",
+    hintFriendly: "ይህ አገልግሎት አሁን አይገኝም። እባክዎ ቆይተው እንደገና ይሞክሩ።",
   },
 };
 
@@ -102,7 +126,7 @@ const FIELD_OF: Record<string, string> = {
 };
 const messageOf = (e: any, lang: Lang): string => (e?.code && CODE[lang][e.code]) || friendly(e, lang);
 
-// ---- masking: the menu shows only part of the email / phone; the full value appears only inside the edit form ----
+// ---- masking: the drawer header shows only part of the email / phone; the full value is inside Profile info ----
 const maskEmail = (e: string | null): string => {
   if (!e) return "";
   const [u = "", d = ""] = e.split("@");
@@ -124,6 +148,21 @@ const initialsOf = (p: Profile | null): string => {
 const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .'\-]{1,79}$/u;
 const USER_RE = /^[a-z0-9][a-z0-9_.]{2,23}$/;
 
+// ---- tiny inline icons (24x24 stroke paths) ----
+const ICON: Record<string, string> = {
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0",
+  key: "M15 8a4 4 0 1 1-1.5 3.1L4 20.5V17h3v-3h3l1.6-1.6A4 4 0 0 1 15 8z",
+  out: "M9 4H5v16h4M16 8l4 4-4 4M20 12H9",
+  down: "M12 4v12M6 12l6 6 6-6M5 21h14",
+  up: "M12 20V8M6 12l6-6 6 6M5 3h14",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
+  dice: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01",
+};
+function Ico({ n }: { n: string }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICON[n]} /></svg>;
+}
+
 // Module level on purpose: a component declared inside the menu would be re-created on every keystroke and the input would lose focus.
 function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: ReactNode }) {
   return (
@@ -135,16 +174,37 @@ function Field({ id, label, error, children }: { id: string; label: string; erro
   );
 }
 
-export default function AccountProfileMenu() {
+function Row({ icon, label, badge, danger, onClick, href }: {
+  icon: string; label: string; badge?: string; danger?: boolean; onClick?: () => void; href?: string;
+}) {
+  const body = (
+    <>
+      <span className="apm-ri"><Ico n={icon} /></span>
+      <span className="apm-rt">{label}</span>
+      {badge ? <span className="apm-cnt">{badge}</span> : null}
+      <span className="apm-ch" aria-hidden="true">→</span>
+    </>
+  );
+  const cls = "apm-row" + (danger ? " danger" : "");
+  return href
+    ? <Link className={cls} href={href} onClick={onClick}>{body}</Link>
+    : <button type="button" className={cls} onClick={onClick}>{body}</button>;
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "ok" | "warn" }) {
+  return <div className="apm-stat"><span>{label}</span><b className={tone ?? ""}>{value}</b></div>;
+}
+
+export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "avatar" | "nav" }) {
   const { lang, toggle } = useLang();
   const s = T[lang];
-  const box = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>("menu");
-  const [pos, setPos] = useState<{ top: number; right: number; width: number }>({ top: 56, right: 8, width: 340 });
+  const [view, setView] = useState<View>("home");
   const [profile, setProfile] = useState<Profile | null>(cache);
   const [loadErr, setLoadErr] = useState("");
+  const [hint, setHint] = useState<Hint>(null);
+  const [pendingWd, setPendingWd] = useState<number | null>(null);
   const [f, setF] = useState({ fullName: "", username: "", email: "", phone: "", cur: "" });
   const [pw, setPw] = useState({ cur: "", next: "", again: "" });
   const [err, setErr] = useState<Record<string, string>>({});
@@ -155,8 +215,12 @@ export default function AccountProfileMenu() {
   const load = () => {
     setLoadErr("");
     api("/me/profile")
-      .then((p: Profile) => { cache = p; setProfile(p); })
-      .catch((e: any) => setLoadErr(messageOf(e, lang)));
+      .then((p: Profile) => { cache = p; setProfile(p); setHint(null); })
+      .catch((e: any) => {
+        setLoadErr(messageOf(e, lang));
+        if (e?.status === 404) setHint("api");
+        else if (typeof e?.status === "number" && e.status >= 500 && e.status !== 503 && !e?.code) setHint("migration");
+      });
   };
   useEffect(() => { if (!cache) load(); }, []);
 
@@ -168,28 +232,22 @@ export default function AccountProfileMenu() {
     if (saved === null && profile.preferredLanguage === "am" && lang === "en") toggle();
   }, [profile?.preferredLanguage]);
 
-  // Place the panel under the avatar, always inside the screen (works on 320 px phones and in wide headers).
-  useLayoutEffect(() => {
-    if (!open || !trigger.current) return;
-    const place = () => {
-      const r = trigger.current!.getBoundingClientRect();
-      const vw = document.documentElement.clientWidth;
-      const width = Math.min(340, vw - 16);
-      setPos({ top: Math.round(r.bottom + 6), width, right: Math.max(8, Math.min(vw - r.right, vw - width - 8)) });
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [open]);
+  // Customers: how many withdrawals are still pending (one small request, only when the drawer is opened).
+  useEffect(() => {
+    if (!open || profile?.role !== "customer" || pendingWd !== null) return;
+    api("/pay/withdrawals")
+      .then((rows: any) => setPendingWd(Array.isArray(rows) ? rows.filter((r) => r?.status === "pending").length : 0))
+      .catch(() => {});
+  }, [open, profile?.role]);
 
   useEffect(() => {
     if (!open) return;
-    const away = (e: MouseEvent | TouchEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("touchstart", away);
     document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("touchstart", away); document.removeEventListener("keydown", esc); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    drawer.current?.focus();
+    return () => { document.removeEventListener("keydown", esc); document.body.style.overflow = prev; };
   }, [open]);
 
   // After a sign-in identity or password change the server has revoked every session: sign out (the button does it at once).
@@ -202,8 +260,11 @@ export default function AccountProfileMenu() {
   const phoneOnly = profile?.loginMethod === "phone";
   const emailLocked = !!profile && !profile.emailEditable;
   const role = profile?.role ?? "";
+  const isCustomer = role === "customer";
 
-  const openMenu = () => { setOpen((o) => !o); setView("menu"); setMsg(null); setErr({}); };
+  const openDrawer = () => { setOpen(true); setView("home"); setMsg(null); setErr({}); };
+  const closeDrawer = () => setOpen(false);
+  const goHome = () => { setView("home"); setMsg(null); setErr({}); };
   const goEdit = () => {
     if (!profile) return;
     setF({ fullName: profile.fullName ?? "", username: profile.username ?? "", email: profile.email ?? "", phone: profile.phone ?? "", cur: "" });
@@ -221,6 +282,12 @@ export default function AccountProfileMenu() {
   };
 
   const setField = (k: keyof typeof f) => (e: { target: { value: string } }) => { setF((o) => ({ ...o, [k]: e.target.value })); setErr((o) => ({ ...o, [k]: "" })); };
+
+  const onApiError = (x: any) => {
+    if (x?.code === "PASSWORD_CHECK_UNAVAILABLE") setHint("pwkey");
+    const field = FIELD_OF[x?.code];
+    if (field) setErr({ [field]: messageOf(x, lang) }); else setMsg({ tone: "bad", text: messageOf(x, lang) });
+  };
 
   const saveProfile = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -258,11 +325,9 @@ export default function AccountProfileMenu() {
       const r: any = await patch("/me/profile", body);
       if (r?.reauthRequired) { setReauth(s.reauth); return; }
       cache = { ...profile, ...r }; setProfile(cache);
-      setF((o) => ({ ...o, cur: "" }));
-      setMsg({ tone: "ok", text: s.saved });
+      setView("info"); setMsg({ tone: "ok", text: s.saved });
     } catch (x: any) {
-      const field = FIELD_OF[x?.code];
-      if (field) setErr({ [field]: messageOf(x, lang) }); else setMsg({ tone: "bad", text: messageOf(x, lang) });
+      onApiError(x);
     } finally {
       setBusy(false);
     }
@@ -286,24 +351,32 @@ export default function AccountProfileMenu() {
       setPw({ cur: "", next: "", again: "" });
       if (r?.reauthRequired) setReauth(s.pwDone); else setMsg({ tone: "ok", text: s.saved });
     } catch (x: any) {
-      const field = FIELD_OF[x?.code];
-      if (field) setErr({ [field]: messageOf(x, lang) }); else setMsg({ tone: "bad", text: messageOf(x, lang) });
+      onApiError(x);
     } finally {
       setBusy(false);
     }
   };
 
-  const panelStyle: CSSProperties = { top: pos.top, right: pos.right, width: pos.width, maxHeight: `calc(100dvh - ${pos.top + 12}px)` };
+  const title = view === "info" || view === "edit" ? s.profileInfo : view === "password" ? s.changePw : s.myAccount;
+  // Technical setup hints (migration / env var names) are for staff. Customers only see a plain, friendly message.
+  const staffView = (!!role && role !== "customer") || (typeof location !== "undefined" && /^\/(agent|sub-admin|super-admin|admin)(\/|$)/.test(location.pathname));
+  const hintText = !hint ? "" : !staffView ? s.hintFriendly : hint === "migration" ? s.hintMigration : hint === "api" ? s.hintApi : s.hintPw;
+  const who = profile ? (profile.fullName || (profile.username ? `@${profile.username}` : profile.email ? maskEmail(profile.email) : maskPhone(profile.phone)) || s.account) : s.account;
 
-  return (
-    <div className="apm" ref={box}>
-      <style>{CSS}</style>
-      <button ref={trigger} type="button" className="apm-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={s.account} onClick={openMenu}>
-        <span className={"apm-av r-" + role}>{initialsOf(profile)}</span>
-      </button>
+  const panel = open ? (
+    <div className="apm-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) closeDrawer(); }}>
+      <aside className="apm-dr" role="dialog" aria-modal="true" aria-label={s.myAccount} tabIndex={-1} ref={drawer}>
+        <header className="apm-bar">
+          {view !== "home" && !reauth ? (
+            <button type="button" className="apm-ib" onClick={view === "edit" ? () => { setView("info"); setMsg(null); setErr({}); } : goHome} aria-label={s.back}>←</button>
+          ) : <span className="apm-ib ph" />}
+          <h2>{title}</h2>
+          <button type="button" className="apm-ib" onClick={closeDrawer} aria-label={s.close}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </header>
 
-      {open && (
-        <div className="apm-panel" role="dialog" aria-label={s.account} style={panelStyle}>
+        <div className="apm-body">
           {reauth ? (
             <div>
               <p className="apm-note ok">{reauth}</p>
@@ -311,63 +384,113 @@ export default function AccountProfileMenu() {
             </div>
           ) : !profile ? (
             <div>
-              <p className="muted" style={{ margin: 0 }}>{loadErr ? `${s.loadFail} ${loadErr}` : s.loading}</p>
-              {loadErr && <button type="button" className="btn small ghost block" style={{ marginTop: 8 }} onClick={load}>{s.retry}</button>}
-              <button type="button" className="btn small ghost block" style={{ marginTop: 8 }} onClick={() => logout()}>{s.logout}</button>
+              {hintText && <p className="apm-hintcard">{hintText}</p>}
+              <p className="muted" style={{ margin: "0 0 8px" }}>{loadErr ? `${s.loadFail} ${loadErr}` : s.loading}</p>
+              {loadErr && <button type="button" className="btn small ghost block" onClick={load}>{s.retry}</button>}
+              <div className="apm-rows"><Row icon="out" label={s.logout} danger onClick={() => logout()} /></div>
             </div>
-          ) : view === "menu" ? (
+          ) : view === "home" ? (
             <>
-              <div className="apm-head">
+              <section className="apm-sum">
                 <span className={"apm-av big r-" + role}>{initialsOf(profile)}</span>
                 <div className="apm-who">
-                  <b>{profile.fullName || profile.username || s.account}</b>
-                  {profile.username && profile.fullName ? <span className="muted">@{profile.username}</span> : null}
+                  <b>{who}</b>
                   <span className={"apm-badge r-" + role}>{ROLE[lang][role] ?? role}</span>
                 </div>
+                <div className="apm-contact">
+                  <span>✉ {profile.email ? maskEmail(profile.email) : s.notSet}</span>
+                  <span>☎ {profile.phone ? maskPhone(profile.phone) : s.notSet}</span>
+                </div>
+                <div className="apm-lang" role="group" aria-label={s.language}>
+                  <span className="muted">{s.language}</span>
+                  <span className="apm-seg">
+                    <button type="button" className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => pickLang("en")}>EN</button>
+                    <button type="button" className={lang === "am" ? "on" : ""} aria-pressed={lang === "am"} onClick={() => pickLang("am")}>AM</button>
+                  </span>
+                </div>
+              </section>
+
+              {hintText && <p className="apm-hintcard" role="status">{hintText}</p>}
+
+              <h3 className="apm-g">{s.accountGroup}</h3>
+              <div className="apm-rows">
+                <Row icon="user" label={s.profileInfo} onClick={() => { setMsg(null); setView("info"); }} />
+                <Row icon="key" label={s.changePw} onClick={goPassword} />
               </div>
-              <div className="apm-contact">
-                <span>✉ {profile.email ? maskEmail(profile.email) : s.notSet}</span>
-                <span>☎ {profile.phone ? maskPhone(profile.phone) : s.notSet}</span>
+
+              {isCustomer ? (
+                <>
+                  <h3 className="apm-g">{s.walletGroup}</h3>
+                  <div className="apm-rows">
+                    <Row icon="down" label={s.deposit} href="/wallet?tab=deposit" onClick={closeDrawer} />
+                    <Row icon="up" label={s.withdrawal} href="/wallet?tab=withdraw" onClick={closeDrawer} />
+                    <Row icon="clock" label={s.pendingWd} href="/wallet?tab=withdraw" onClick={closeDrawer}
+                      badge={pendingWd ? `${pendingWd} ${s.pendingN}` : undefined} />
+                    <Row icon="receipt" label={s.payHistory} href="/history#payments" onClick={closeDrawer} />
+                    <Row icon="dice" label={s.betHistory} href="/history#bets" onClick={closeDrawer} />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3 className="apm-g">{s.statusGroup}</h3>
+                  <div className="apm-stats">
+                    <Stat label={s.role} value={ROLE[lang][role] ?? role} />
+                    <Stat label={s.status} value={s.active} tone="ok" />
+                    <Stat label={s.signIn} value={phoneOnly ? s.byPhone : s.byEmail} />
+                    {!phoneOnly && (
+                      <Stat label={s.emailLbl} value={emailLocked ? s.fixed : profile.emailVerified ? s.verified : s.unverified}
+                        tone={emailLocked || profile.emailVerified ? "ok" : "warn"} />
+                    )}
+                    {profile.phone && <Stat label={s.phoneLbl} value={profile.phoneVerified ? s.verified : s.unverified} tone={profile.phoneVerified ? "ok" : "warn"} />}
+                  </div>
+                </>
+              )}
+
+              <div className="apm-rows" style={{ marginTop: 12 }}>
+                <Row icon="out" label={s.logout} danger onClick={() => logout()} />
               </div>
-              <div className="apm-lang" role="group" aria-label={s.language}>
-                <span className="muted">{s.language}</span>
-                <span className="apm-seg">
-                  <button type="button" className={lang === "en" ? "on" : ""} aria-pressed={lang === "en"} onClick={() => pickLang("en")}>EN</button>
-                  <button type="button" className={lang === "am" ? "on" : ""} aria-pressed={lang === "am"} onClick={() => pickLang("am")}>AM</button>
-                </span>
+            </>
+          ) : view === "info" ? (
+            <>
+              {hintText && <p className="apm-hintcard" role="status">{hintText}</p>}
+              <div className="apm-stats">
+                <Stat label={s.fullName} value={profile.fullName || s.notSet} />
+                <Stat label={s.username} value={profile.username ? `@${profile.username}` : s.notSet} />
+                <Stat label={phoneOnly ? s.contactEmail : s.emailLbl} value={profile.email || s.notSet} />
+                <Stat label={s.phoneLbl} value={profile.phone || s.notSet} />
+                <Stat label={s.role} value={ROLE[lang][role] ?? role} />
               </div>
-              <button type="button" className="btn small ghost block" onClick={goEdit}>{s.editProfile}</button>
-              <button type="button" className="btn small ghost block" onClick={goPassword}>{s.changePw}</button>
-              <button type="button" className="btn small red block" onClick={() => logout()}>{s.logout}</button>
+              {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
+              <button type="button" className="btn small block" onClick={goEdit}>{s.edit}</button>
             </>
           ) : view === "edit" ? (
             <form onSubmit={saveProfile} noValidate>
-              <h4 className="apm-h">{s.editProfile}</h4>
+              {hintText && <p className="apm-hintcard" role="status">{hintText}</p>}
               <Field id="apm-name" label={s.fullName} error={err.fullName}>
                 <input id="apm-name" className="input" value={f.fullName} onChange={setField("fullName")} maxLength={80} autoComplete="name" />
               </Field>
               <Field id="apm-user" label={s.username} error={err.username}>
                 <input id="apm-user" className="input" value={f.username} onChange={setField("username")} maxLength={24} autoCapitalize="none" autoComplete="username" />
               </Field>
-              <Field id="apm-mail" label={phoneOnly ? s.contactEmail : s.email} error={err.email}>
+              <Field id="apm-mail" label={phoneOnly ? s.contactEmail : s.emailLbl} error={err.email}>
                 <input id="apm-mail" className="input" type="email" value={f.email} onChange={setField("email")} readOnly={emailLocked} autoCapitalize="none" autoComplete="email" />
-                {emailLocked && <span className="muted apm-hint">{s.fixedEmail}</span>}
+                {emailLocked && <span className="muted apm-sub">{s.fixedEmail}</span>}
               </Field>
-              <Field id="apm-phone" label={s.phone} error={err.phone}>
+              <Field id="apm-phone" label={s.phoneLbl} error={err.phone}>
                 <input id="apm-phone" className="input" inputMode="tel" value={f.phone} onChange={setField("phone")} autoComplete="tel" />
-                {phoneOnly && <span className="muted apm-hint">{s.phoneLogin}</span>}
+                {phoneOnly && <span className="muted apm-sub">{s.phoneLogin}</span>}
               </Field>
               <Field id="apm-cur" label={s.currentPw} error={err.cur}>
                 <input id="apm-cur" className="input" type="password" value={f.cur} onChange={setField("cur")} autoComplete="current-password" />
-                <span className="muted apm-hint">{s.needPw}</span>
+                <span className="muted apm-sub">{s.needPw}</span>
               </Field>
               {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
               <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.save}</button>
-              <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
+              <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("info"); setMsg(null); setErr({}); }}>{s.cancel}</button>
             </form>
           ) : (
             <form onSubmit={savePassword} noValidate>
-              <h4 className="apm-h">{s.changePw}</h4>
+              {hintText && <p className="apm-hintcard" role="status">{hintText}</p>}
               <Field id="apm-pcur" label={s.currentPw} error={err.cur}>
                 <input id="apm-pcur" className="input" type="password" value={pw.cur} onChange={(e) => { setPw((o) => ({ ...o, cur: e.target.value })); setErr((o) => ({ ...o, cur: "" })); }} autoComplete="current-password" />
               </Field>
@@ -379,12 +502,34 @@ export default function AccountProfileMenu() {
               </Field>
               {msg && <p className={"apm-note " + msg.tone} role="status">{msg.text}</p>}
               <button type="submit" className="btn small block" disabled={busy}>{busy ? s.saving : s.updatePw}</button>
-              <button type="button" className="btn small ghost block" disabled={busy} onClick={() => { setView("menu"); setMsg(null); }}>{s.back}</button>
+              <button type="button" className="btn small ghost block" disabled={busy} onClick={goHome}>{s.cancel}</button>
             </form>
           )}
         </div>
-      )}
+      </aside>
     </div>
+  ) : null;
+
+  return (
+    <>
+      <style>{CSS}</style>
+      {variant === "nav" ? (
+        <div className="apm-navwrap">
+          <button type="button" className="apm-navbtn" aria-haspopup="dialog" aria-expanded={open} onClick={openDrawer}>
+            <span className={"apm-av mini r-" + role}>{initialsOf(profile)}</span>
+            <span>{s.account}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="apm">
+          <button type="button" className="apm-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={s.myAccount} onClick={openDrawer}>
+            <span className={"apm-av r-" + role}>{initialsOf(profile)}</span>
+          </button>
+        </div>
+      )}
+      {/* Portal: the bottom navigation has a blurred backdrop, which would trap a fixed drawer inside it. */}
+      {panel && typeof document !== "undefined" ? createPortal(panel, document.body) : null}
+    </>
   );
 }
 
@@ -392,32 +537,59 @@ export default function AccountProfileMenu() {
 const CSS = `
 .apm{display:inline-block}
 .apm-btn{background:none;border:0;padding:0;cursor:pointer;border-radius:50%;line-height:0;min-width:40px;min-height:40px;display:inline-flex;align-items:center;justify-content:center}
-.apm-btn:focus-visible{outline:2px solid var(--accent-cyan,#38bdf8);outline-offset:2px}
-.apm-av{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;font:700 13px/1 system-ui,sans-serif;letter-spacing:.5px;color:var(--accent-cyan-ink,#041e2e);background:var(--accent-cyan,#38bdf8)}
-.apm-av.big{width:48px;height:48px;font-size:17px;flex:none}
+.apm-btn:focus-visible,.apm-navbtn:focus-visible,.apm-row:focus-visible,.apm-ib:focus-visible{outline:2px solid var(--accent-cyan,#38bdf8);outline-offset:2px}
+.apm-navwrap{flex:1;display:flex;min-width:0}
+.apm-navbtn{flex:1;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 4px;background:none;border:0;color:var(--text-muted,#94a3b8);font:600 11px system-ui,sans-serif;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.apm-av{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;font:700 13px/1 system-ui,sans-serif;letter-spacing:.5px;color:var(--accent-cyan-ink,#041e2e);background:var(--accent-cyan,#38bdf8);flex:none}
+.apm-av.big{width:56px;height:56px;font-size:19px}
+.apm-av.mini{width:22px;height:22px;font-size:10px}
 .apm-av.r-customer{background:var(--accent-emerald,#2ee59d);color:var(--accent-emerald-ink,#042417)}
 .apm-av.r-sub_admin{background:var(--accent-gold,#f5b718);color:var(--accent-gold-ink,#171002)}
 .apm-av.r-super_admin{background:var(--accent-violet,#a78bfa);color:var(--accent-violet-ink,#170b2e)}
-.apm-panel{position:fixed;z-index:60;overflow:auto;box-sizing:border-box;background:var(--card,#11192e);color:var(--text,#f1f5f9);border:1px solid var(--line,#243356);border-radius:12px;padding:12px;box-shadow:0 6px 18px rgba(0,0,0,.35);text-align:left;display:flex;flex-direction:column;gap:8px}
-.apm-head{display:flex;align-items:center;gap:10px}
-.apm-who{display:flex;flex-direction:column;gap:3px;min-width:0}
-.apm-who b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.apm-badge{align-self:flex-start;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;color:var(--accent-cyan-ink,#041e2e);background:var(--accent-cyan,#38bdf8)}
+.apm-ov{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.55);display:flex;justify-content:flex-end}
+.apm-dr{width:min(100vw,380px);height:100%;max-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;background:var(--bg-canvas,#090e1c);color:var(--text,#f1f5f9);border-left:1px solid var(--line,#243356);outline:0}
+.apm-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line,#243356);flex:none}
+.apm-bar h2{margin:0;font-size:17px;color:var(--text,#f1f5f9);flex:1;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apm-ib{min-width:40px;min-height:40px;border:0;border-radius:10px;background:var(--bg-elevated,#182340);color:var(--text,#f1f5f9);font-size:18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.apm-ib.ph{background:none;cursor:default}
+.apm-body{flex:1;overflow-y:auto;padding:12px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+.apm-sum{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:var(--card,#11192e);border:1px solid var(--line,#243356);border-radius:14px;padding:14px 12px}
+.apm-who{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:100%}
+.apm-who b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.apm-badge{font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px;color:var(--accent-cyan-ink,#041e2e);background:var(--accent-cyan,#38bdf8)}
 .apm-badge.r-customer{background:var(--accent-emerald,#2ee59d);color:var(--accent-emerald-ink,#042417)}
 .apm-badge.r-sub_admin{background:var(--accent-gold,#f5b718);color:var(--accent-gold-ink,#171002)}
 .apm-badge.r-super_admin{background:var(--accent-violet,#a78bfa);color:var(--accent-violet-ink,#170b2e)}
 .apm-contact{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--muted,#94a3b8);overflow-wrap:anywhere}
-.apm-lang{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.apm-lang{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:2px}
 .apm-seg{display:inline-flex;border:1px solid var(--line,#243356);border-radius:10px;overflow:hidden}
-.apm-seg button{min-width:48px;min-height:36px;border:0;background:transparent;color:var(--text,#f1f5f9);font:700 13px system-ui,sans-serif;cursor:pointer}
+.apm-seg button{min-width:52px;min-height:38px;border:0;background:transparent;color:var(--text,#f1f5f9);font:700 13px system-ui,sans-serif;cursor:pointer}
 .apm-seg button.on{background:var(--accent-cyan,#38bdf8);color:var(--accent-cyan-ink,#041e2e)}
-.apm-h{margin:0;font-size:15px}
-.apm-f{display:flex;flex-direction:column;gap:2px}
+.apm-g{margin:10px 2px 0;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#94a3b8)}
+.apm-rows{display:flex;flex-direction:column;gap:6px}
+.apm-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:52px;padding:8px 12px;border-radius:12px;border:1px solid var(--line,#243356);background:var(--card,#11192e);color:var(--text,#f1f5f9);font:600 15px system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.apm-row:active{background:var(--bg-elevated,#182340)}
+.apm-row.danger{color:var(--accent-coral,#ff6b7a)}
+.apm-ri{display:inline-flex;color:var(--accent-cyan,#38bdf8);flex:none}
+.apm-row.danger .apm-ri{color:var(--accent-coral,#ff6b7a)}
+.apm-rt{flex:1;min-width:0;overflow-wrap:anywhere}
+.apm-cnt{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--accent-gold-soft,rgba(245,183,24,.15));color:var(--accent-gold,#f5b718);white-space:nowrap}
+.apm-ch{color:var(--muted,#94a3b8);font-size:18px;flex:none}
+.apm-stats{display:flex;flex-direction:column;border:1px solid var(--line,#243356);border-radius:12px;background:var(--card,#11192e);overflow:hidden}
+.apm-stat{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line,#243356);font-size:14px}
+.apm-stat:last-child{border-bottom:0}
+.apm-stat span{color:var(--muted,#94a3b8);flex:none}
+.apm-stat b{text-align:right;overflow-wrap:anywhere;min-width:0}
+.apm-stat b.ok{color:var(--accent-emerald,#2ee59d)}
+.apm-stat b.warn{color:var(--accent-gold,#f5b718)}
+.apm-f{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
 .apm-f .input{margin-bottom:0}
 .apm-l{font-size:12px;font-weight:600;color:var(--muted,#94a3b8)}
-.apm-hint{font-size:11px}
+.apm-sub{font-size:11px}
 .apm-fe{font-size:12px;font-weight:600;color:var(--accent-coral,#ff6b7a)}
 .apm-note{margin:0;font-size:13px;font-weight:600}
 .apm-note.ok{color:var(--accent-emerald,#2ee59d)}
 .apm-note.bad{color:var(--accent-coral,#ff6b7a)}
+.apm-hintcard{margin:0;padding:10px 12px;border-radius:12px;border:1px solid var(--accent-gold,#f5b718);background:var(--accent-gold-soft,rgba(245,183,24,.15));font-size:13px;line-height:1.4}
+.apm-body form{display:flex;flex-direction:column;gap:8px}
 `;

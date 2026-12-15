@@ -32,6 +32,10 @@ export default function History() {
     api("/history").then(setD).catch((e) => setErr(friendly(e, lang)));
   };
   useEffect(() => { if (me) load(); }, [me]);
+  // Deep links from the account drawer: /history#payments and /history#bets (the sections only exist once the data has loaded).
+  useEffect(() => {
+    if (d && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [d]);
 
   if (!me || (!d && !err)) return <CustomerShell><LoadingState message={t("loading")} /></CustomerShell>;
 
@@ -48,7 +52,7 @@ export default function History() {
       {err && <StatusNotice tone="coral" message={err} />}
       {d && (
         <>
-          <h3>{t("transactions")}</h3>
+          <h3 id="payments">{t("transactions")}</h3>
           <div className="card">
             {d.transactions.length === 0 && <EmptyState message={l.noneTx} />}
             {d.transactions.map((x: any, i: number) => (
@@ -58,7 +62,7 @@ export default function History() {
               </div>
             ))}
           </div>
-          <h3>{t("games")}</h3>
+          <h3 id="bets">{t("games")}</h3>
           <div className="card">
             {d.rounds.length === 0 && <EmptyState message={l.noneRounds} />}
             {d.rounds.map((r: any) => (
