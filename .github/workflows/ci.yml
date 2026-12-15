@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run (main is never cancelled).
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Deployment is done by the hosts themselves (Render builds the API from render.yaml, Cloudflare Pages builds apps/web).
 jobs:
   api:
@@ -45,3 +53,67 @@ jobs:
           if grep -rEl 'localhost:8080|fir-machine-ee799|vercel\.app' out/_next; then
             echo "Stale host found in the build output"; exit 1
           fi
+
+  # Migration numbers must not collide again (see db/check-migrations.mjs).
+  migrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node db/check-migrations.mjs
+
+  # Pure API tests that existed but were not run by CI (money maths, VIP, payments, agent cycle, Tank). No database needed.
+  # Kept in its own job so a failure here is easy to read and never hides the main "api" job.
+  api-more-tests:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: services/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npm run test:tank
+      - run: npm run test:games
+        if: ${{ !cancelled() }}
+      - run: npm run test:pay
+        if: ${{ !cancelled() }}
+      - run: npm run test:cycle
+        if: ${{ !cancelled() }}
+      - run: npm run test:vip
+        if: ${{ !cancelled() }}
+
+  # Integration tests on a REAL PostgreSQL: wallet row locks, atomic settlement, ledger, idempotency, agent coin cycle, poker, VIP.
+  # The database is created from ALL migrations by the same runner production uses, so a broken or mis-ordered migration fails here first.
+  api-db:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: akbet_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d akbet_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/akbet_test
+      DIRECT_URL: postgres://postgres:postgres@localhost:5432/akbet_test
+    defaults: { run: { working-directory: services/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npm run migrate
+      - run: npm run test:arcade:db
+        if: ${{ !cancelled() }}
+      - run: npm run test:cycle:db
+        if: ${{ !cancelled() }}
+      - run: npm run test:poker-house:db
+        if: ${{ !cancelled() }}
+      - run: npm run test:vip:db
+        if: ${{ !cancelled() }}
