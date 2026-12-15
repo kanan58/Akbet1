@@ -552,6 +552,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onStart={startMines}
             onCashout={cashMines}
             onPick={pickTile}
+            balance={bal}
+            onSelectStake={setStake}
+            history={history}
           />
         )}
       </div>
