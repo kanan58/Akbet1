@@ -54,6 +54,9 @@ export default function PaiGowPokerGame({ amount, busy, disabled, lang, lastOut,
   const [low, setLow] = useState<number[]>([]);  // positions (0-6) of the cards in the Low Hand, oldest first
   const [odds, setOdds] = useState<any>(null);
   const keys = useRef({ set: newKey(), fold: newKey() });
+  // a soft tap when a request starts (same as Scratch and the other games)
+  const wasBusy = useRef(false);
+  useEffect(() => { if (busy && !wasBusy.current) play("tap"); wasBusy.current = busy; }, [busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let live = true;
@@ -68,7 +71,7 @@ export default function PaiGowPokerGame({ amount, busy, disabled, lang, lastOut,
   useEffect(() => {
     if (!lastOut || lastOut.game !== GAME || busy) return;
     if (lastOut.status === "open") {
-      if (hand?.roundId !== lastOut.roundId) { setHand(lastOut); setRes(null); setLow([]); }
+      if (hand?.roundId !== lastOut.roundId) { setHand(lastOut); setRes(null); setLow([]); play("tick", 0); } // cards dealt
     } else if (lastOut.roundId && res?.roundId !== lastOut.roundId && lastOut.dealerSplit) {
       setRes(lastOut);
       setHand(null);
