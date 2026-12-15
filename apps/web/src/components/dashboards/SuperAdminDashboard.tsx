@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { BrandMark } from "../BrandLogo";
 import { api } from "../../lib/firebase";
 import {
   Badge,
@@ -603,7 +604,7 @@ export default function SuperAdminDashboard() {
   return (
     <main className="wrap wide">
       <div className="top">
-        <h1>{t("superAdminDash")}</h1>
+        <h1 className="brand-title"><BrandMark />{t("superAdminDash")}</h1>
         <div className="row-wrap">
           <ThemeSwitch />
           <AccountProfileMenu />

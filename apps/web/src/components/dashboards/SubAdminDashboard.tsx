@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { BrandMark } from "../BrandLogo";
 import { api } from "../../lib/firebase";
 import {
   Badge,
@@ -457,7 +458,7 @@ export default function SubAdminDashboard() {
     <main className="wrap wide">
       <div className="top">
         <div className="row-wrap">
-          <h1 style={{ margin: 0 }}>{t("subAdminDash")}</h1>
+          <h1 className="brand-title" style={{ margin: 0 }}><BrandMark />{t("subAdminDash")}</h1>
           <StatusBadge label={lang === "en" ? "Read-only" : "ለንባብ ብቻ"} tone="gold" />
         </div>
         <div className="row-wrap">

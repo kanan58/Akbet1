@@ -610,3 +610,5 @@ th { color: var(--text-muted); font-weight: 700; font-size: 12px; }
 .brand-splash img { width: 64px; height: 64px; border-radius: 16px; animation: brandPulse 1.4s ease-in-out infinite; }
 @keyframes brandPulse { 50% { opacity: 0.55; transform: scale(0.95); } }
 @media (prefers-reduced-motion: reduce) { .brand-splash img { animation: none; } }
+.brand-title { display: flex; align-items: center; gap: 8px; }
+.brand-mark { display: block; flex: none; border-radius: 7px; }

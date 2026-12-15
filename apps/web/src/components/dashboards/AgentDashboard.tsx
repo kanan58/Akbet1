@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { BrandMark } from "../BrandLogo";
 import { api } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
 import {
@@ -142,7 +143,7 @@ export default function AgentDashboard() {
   return (
     <main className="wrap wide">
       <div className="top">
-        <h1>{t("agentDash")}</h1>
+        <h1 className="brand-title"><BrandMark />{t("agentDash")}</h1>
         <div className="row-wrap">
           <button
             type="button"

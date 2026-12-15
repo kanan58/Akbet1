@@ -25,3 +25,8 @@ export function BrandSplash() {
     </div>
   );
 }
+
+// Small mark for staff screen titles (agent, sub-admin, super admin). Decorative: the title text next to it is the label.
+export function BrandMark({ size = 28 }: { size?: number }) {
+  return <img className="brand-mark" src="/brand/akbet-mark.webp" width={size} height={size} alt="" decoding="async" />;
+}
