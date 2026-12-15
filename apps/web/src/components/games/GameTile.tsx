@@ -29,7 +29,8 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const showArt = !!meta.art && !failed;
-  const eager = priority ? { fetchPriority: "high" } : {};
+  // fetchPriority is not in this repo's React typings; spread it as an untyped object so it still reaches the DOM.
+  const eager: object = priority ? { fetchPriority: "high" } : {};
 
   const media = (
     <>
