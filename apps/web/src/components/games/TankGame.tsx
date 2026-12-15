@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
 import type { GameProps, TankLadderRow, TankResult, TankRoundView } from "./types";
 import { SfxToggle, useSfx } from "./sfx";
 import { buzz, calm, floor2, money } from "./zxkit";
@@ -490,7 +489,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
   );
 
   if (wide) {
-    return createPortal(
+    return (
       <div className="zx tk tk-wide" role="dialog" aria-modal="true" aria-label="Tank">
         <div className="tk-top">
           {head}
@@ -508,8 +507,7 @@ export default function TankGame({ amount, busy, disabled, lang, lastOut, round,
           <p className="zx-note">{arcade ? s.free : s.note}</p>
           {actions}
         </div>
-      </div>,
-      document.body,
+      </div>
     );
   }
 
