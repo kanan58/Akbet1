@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ref, uploadBytes } from "firebase/storage";
 import { api, auth, storage } from "../../src/lib/firebase";
 import { friendly } from "../../src/lib/authErrors";
+import { VipWalletHint, type VipData } from "../../src/components/VipCard";
 import {
   type AccentTone,
   AmountPresets,
@@ -155,6 +156,7 @@ export default function Wallet() {
   const [deps, setDeps] = useState<any[]>([]);
   const [wds, setWds] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [vip, setVip] = useState<VipData | null>(null);
   const depIdemRef = useRef<string>(newKey());
   const wdIdemRef = useRef<string>(newKey());
 
@@ -165,6 +167,8 @@ export default function Wallet() {
       setDeps(dList);
       setWds(wList);
     } catch {}
+    // VIP progress is optional: a failure here must never affect the wallet.
+    api("/me/vip-levels").then((v: VipData) => setVip(v)).catch(() => {});
   };
 
   useEffect(() => {
@@ -389,6 +393,8 @@ export default function Wallet() {
             ))}
           </div>
         </FormField>
+
+        {tab === "deposit" && <VipWalletHint vip={vip} />}
 
         <FormField
           label={l.amount}
