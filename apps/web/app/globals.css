@@ -593,3 +593,20 @@ th { color: var(--text-muted); font-weight: 700; font-size: 12px; }
 .site-footer p { margin: 0 auto; max-width: 560px; }
 /* Pages with the fixed bottom nav: keep the footer text clear of it (nav is 56px + safe area). */
 .nav ~ .site-footer { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+
+/* AKbet logo: one small WebP with fixed width/height (no layout shift). The artwork is made for dark backgrounds, so in
+   the light theme it sits on a dark plate instead of fading into the page. */
+.brand-h1 { margin: 0; line-height: 0; font-size: 0; }
+.brand-logo { display: block; height: auto; max-width: 100%; box-sizing: border-box; }
+.brand-sm { width: 88px; }
+.brand-md { width: 150px; }
+.brand-lg { width: 200px; }
+@media (max-width: 360px) { .brand-md { width: 124px; } }
+:root[data-theme="light"] .brand-logo { background: #090e1c; border-radius: 12px; padding: 4px 8px; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .brand-logo { background: #090e1c; border-radius: 12px; padding: 4px 8px; }
+}
+.brand-splash { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 60vh; }
+.brand-splash img { width: 64px; height: 64px; border-radius: 16px; animation: brandPulse 1.4s ease-in-out infinite; }
+@keyframes brandPulse { 50% { opacity: 0.55; transform: scale(0.95); } }
+@media (prefers-reduced-motion: reduce) { .brand-splash img { animation: none; } }
