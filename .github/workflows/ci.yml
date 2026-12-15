@@ -19,7 +19,7 @@ jobs:
     defaults: { run: { working-directory: services/api } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
       - run: npm run typecheck
@@ -37,7 +37,7 @@ jobs:
     defaults: { run: { working-directory: apps/web } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
       - run: npm run typecheck
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: node db/check-migrations.mjs
 
@@ -70,7 +70,7 @@ jobs:
     defaults: { run: { working-directory: services/api } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
       - run: npm run test:tank
@@ -105,7 +105,7 @@ jobs:
     defaults: { run: { working-directory: services/api } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
       - run: npm run migrate
