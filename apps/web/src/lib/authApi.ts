@@ -46,9 +46,9 @@ async function post<T>(path: string, body: object): Promise<T> {
 
 export type Method = "telegram" | "email";
 
-export interface RegisterStartBody { method: Method; phone?: string; email?: string; password: string; fullName?: string }
+export interface RegisterStartBody { method: Method; phone?: string; email?: string; password: string; fullName?: string; promptCode: string }
 export interface RegisterStartRes { method: Method; challengeId: string; deepLink?: string; expiresInSec: number }
-export interface RegisterVerifyRes { ok: true; customToken: string; user: { id: string; role: string } }
+export interface RegisterVerifyRes { ok: true; customToken: string; user: { id: string; role: string; promptCode?: string | null } }
 
 export const registerStart = (b: RegisterStartBody) => post<RegisterStartRes>("/auth/register/start", b);
 export const registerVerify = (b: { challengeId: string; otp: string; password: string }) => post<RegisterVerifyRes>("/auth/register/verify", b);
@@ -60,6 +60,10 @@ const AM: Record<string, string> = {
   RATE_LIMITED: "ብዙ ጥያቄዎች ተላኩ። ከጥቂት ደቂቃ በኋላ ይሞክሩ።",
   OTP_RATE_LIMIT: "ብዙ ኮዶች ተጠይቀዋል። ከአንድ ሰዓት በኋላ ይሞክሩ።",
   OTP_INVALID: "ኮዱ ትክክል አይደለም ወይም ጊዜው አልፎበታል። አዲስ ኮድ ይጠይቁ።",
+  PROMPT_CODE_REQUIRED: "ለመመዝገብ የAK መጋበዣ ኮድ ያስገቡ። ከነባር ደንበኛ ወይም ከጋባዥዎ ይጠይቁ (ለምሳሌ AK1234567)።",
+  PROMPT_CODE_INVALID: "የመጋበዣ ኮዱ ትክክል አይደለም። አረጋግጠው እንደገና ይሞክሩ (ለምሳሌ AK1234567)።",
+  PROMPT_CODE_UNAVAILABLE: "ኮዱን አሁን መፍጠር አልተቻለም። ትንሽ ቆይተው ይሞክሩ።",
+  FIELD_NOT_ALLOWED: "ይህ መረጃ ሲመዘገቡ ሊቀየር አይችልም።",
   PHONE_TAKEN: "ይህ ስልክ ቁጥር መለያ አለው። ይግቡ ወይም የይለፍ ቃል ይቀይሩ።",
   EMAIL_TAKEN: "ይህ ኢሜይል መለያ አለው። ይግቡ ወይም የይለፍ ቃል ይቀይሩ።",
   TELEGRAM_TAKEN: "ይህ የቴሌግራም መለያ ከሌላ መለያ ጋር ተያይዟል። ይግቡ።",

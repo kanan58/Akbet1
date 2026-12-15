@@ -15,12 +15,13 @@ import {
 } from "../auth/otp.js";
 import { deepLink, otpText, telegramConfigured, tgSend } from "../auth/telegram.js";
 import { sendOtpEmail } from "../auth/mailer.js";
+import { PromptCodeError, promptCodeFromBody, rejectPrivilegedFields, resolveRegistrationReferral } from "../auth/promptCode.js";
 
 ensureFirebaseAdmin();
 
 // Public routes (no login yet). Mounted in index.ts BEFORE the authenticate middleware.
-//   POST /auth/register/start
-//   POST /auth/register/verify
+//   POST /auth/register/start     needs promptCode (AK + 7 digits of an existing active account) unless the email is exempt
+//   POST /auth/register/verify    re-checks the code on the server, stores users.referred_by_user_id; role is always customer
 //   POST /auth/forgot-password/start
 //   POST /auth/forgot-password/confirm
 export const authPublicRouter = Router();
@@ -64,6 +65,13 @@ const forgotStartSchema = z.discriminatedUnion("method", [
 ]);
 const forgotConfirmSchema = z.object({ challengeId: z.string().uuid(), otp: otpField, newPassword: passwordField });
 
+// Sign-up is server-authoritative: the role is hard-coded to 'customer', the inviter comes only from the server-checked code,
+// and a body that tries to set role / wallet / inviter is refused. PromptCodeError (rules module) -> HttpError (keeps its code).
+const asHttp = (e: unknown): unknown => (e instanceof PromptCodeError ? new HttpError(e.status, e.message, e.code) : e);
+const guardSignupBody = (body: unknown) => {
+  try { rejectPrivilegedFields(body); } catch (e) { throw asHttp(e); }
+};
+
 const OTP_INVALID = () => new HttpError(400, "That code is wrong or has expired. Request a new one.", "OTP_INVALID");
 const needFirebase = () => {
   if (!hasFirebaseCredentials()) throw new HttpError(503, "Account service is temporarily unavailable. Try again later.", "AUTH_UNAVAILABLE");
@@ -73,9 +81,15 @@ const needFirebase = () => {
 // The password is only checked here. It is NOT stored (not even hashed): the client sends it again with the code,
 // and it goes straight to Firebase, which keeps the only password hash.
 authPublicRouter.post("/register/start", startLimit, async (req, res) => {
+  guardSignupBody(req.body);
   const b = startSchema.parse(req.body);
   const phone: string | null = b.phone ?? null;
   const email: string | null = b.email ?? null;
+
+  // Mandatory gate: the code of an existing active account (or an exempt email such as the bootstrap Super Admin).
+  // Checked first so nothing is sent or stored for a sign-up that cannot succeed. The same check runs again at verify.
+  const referral = await resolveRegistrationReferral(pool, { rawCode: promptCodeFromBody(req.body), email })
+    .catch((e) => { throw asHttp(e); });
 
   const hit = await withDbRetry(() => pool.query(
     `select (phone_e164 = $1::text or phone = $1::text) as phone_hit, (lower(email) = $2::text) as email_hit
@@ -96,7 +110,7 @@ authPublicRouter.post("/register/start", startLimit, async (req, res) => {
       await supersedeOpen(c, "register", phone, null);
       return createChallenge(c, {
         purpose: "register", channel: "telegram", phone, otp: null, ttlMs: LINK_TTL_MS,
-        payload: { fullName: b.fullName ?? null, email },
+        payload: { fullName: b.fullName ?? null, email, promptCode: referral.promptCode },
       });
     });
     return res.status(201).json({ method: "telegram", challengeId: id, deepLink: deepLink(id), expiresInSec: LINK_TTL_MS / 1000 });
@@ -107,7 +121,7 @@ authPublicRouter.post("/register/start", startLimit, async (req, res) => {
     await supersedeOpen(c, "register", null, email);
     return createChallenge(c, {
       purpose: "register", channel: "email", email, otp, ttlMs: OTP_TTL_MS,
-      payload: { fullName: b.fullName ?? null, phone },
+      payload: { fullName: b.fullName ?? null, phone, promptCode: referral.promptCode },
     });
   });
   try {
@@ -121,6 +135,7 @@ authPublicRouter.post("/register/start", startLimit, async (req, res) => {
 
 // ---------------------------------------------------------------- register/verify
 authPublicRouter.post("/register/verify", verifyLimit, async (req, res) => {
+  guardSignupBody(req.body);
   const b = verifySchema.parse(req.body);
   needFirebase();
 
@@ -146,6 +161,10 @@ async function createCustomerAccount(ch: Challenge, password: string) {
   const emailVerified = !viaTelegram;                      // the emailed code proved the email
   const loginEmail = email ?? phoneLoginEmail(phone!);     // phone-only accounts get a private login email
 
+  // 0) the invite code, checked again on the server before anything is created (the inviter may have been frozen since /start)
+  const referral = await resolveRegistrationReferral(pool, { rawCode: p.promptCode, email: email ?? p.email ?? null })
+    .catch((e) => { throw asHttp(e); });
+
   // 1) the Firebase login (it holds the only password hash)
   let uid: string;
   try {
@@ -163,20 +182,31 @@ async function createCustomerAccount(ch: Challenge, password: string) {
     throw e;
   }
 
-  // 2) the Postgres account + wallet
-  let userId: string;
+  // 2) the Postgres account + wallet. Role is ALWAYS 'customer'; prompt_code is assigned by the database trigger (migration 026);
+  //    referred_by_user_id comes only from the server-checked code, never from the request.
+  let userId = "";
+  let promptCode: string | null = null;
   try {
-    userId = await withTx(async (c) => {
-      const ins = await c.query(
-        `insert into users (firebase_uid, email, phone, phone_e164, phone_verified, telegram_user_id, telegram_chat_id, full_name, role)
-         values ($1, $2, $3, $3, $4, $5, $6, $7, 'customer') returning id`,
-        [uid, email, phone, phoneVerified, viaTelegram ? ch.telegram_user_id : null, viaTelegram ? ch.telegram_chat_id : null, fullName]);
-      const id = ins.rows[0].id as string;
-      await c.query("insert into wallets (user_id) values ($1) on conflict do nothing", [id]);
-      await c.query("insert into audit_log (actor, action, details) values ($1, 'register_otp', $2)",
-        [id, JSON.stringify({ channel: ch.channel, hasEmail: !!email, hasPhone: !!phone })]);
-      return id;
-    });
+    for (let attempt = 0; ; attempt++) {                   // a clash on the unique prompt_code index is astronomically rare: draw again
+      try {
+        const made = await withTx(async (c) => {
+          const ins = await c.query(
+            `insert into users (firebase_uid, email, phone, phone_e164, phone_verified, telegram_user_id, telegram_chat_id, full_name, role, referred_by_user_id)
+             values ($1, $2, $3, $3, $4, $5, $6, $7, 'customer', $8) returning id, prompt_code`,
+            [uid, email, phone, phoneVerified, viaTelegram ? ch.telegram_user_id : null, viaTelegram ? ch.telegram_chat_id : null, fullName, referral.referredByUserId]);
+          const id = ins.rows[0].id as string;
+          await c.query("insert into wallets (user_id) values ($1) on conflict do nothing", [id]);
+          await c.query("insert into audit_log (actor, action, details) values ($1, 'register_otp', $2)",
+            [id, JSON.stringify({ channel: ch.channel, hasEmail: !!email, hasPhone: !!phone, referredBy: referral.referredByUserId })]);
+          return { id, code: (ins.rows[0].prompt_code as string | null) ?? null };
+        });
+        userId = made.id; promptCode = made.code;
+        break;
+      } catch (e: any) {
+        if (e?.code === "23505" && /prompt_code/.test(String(e?.constraint ?? "")) && attempt < 3) continue;
+        throw e;
+      }
+    }
   } catch (e: any) {
     await getAuth().deleteUser(uid).catch(() => {});       // never leave a login without an account
     if (e?.code === "23505") {
@@ -190,7 +220,7 @@ async function createCustomerAccount(ch: Challenge, password: string) {
 
   // 3) a session: the app signs in with this token (Firebase signInWithCustomToken) and then uses normal ID tokens
   const customToken = await getAuth().createCustomToken(uid);
-  return { ok: true, customToken, user: { id: userId, role: "customer", email, phone, phoneVerified, emailVerified: !!email && emailVerified } };
+  return { ok: true, customToken, user: { id: userId, role: "customer", email, phone, phoneVerified, emailVerified: !!email && emailVerified, promptCode } };
 }
 
 // ---------------------------------------------------------------- forgot-password/start

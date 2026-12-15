@@ -9,6 +9,7 @@ import { normalizeEmail } from "../authGate.js";
 import { PASSWORD_MESSAGE, isPhoneLoginEmail, passwordOk, phoneLoginEmail, toE164 } from "../auth/identity.js";
 import { logAdminAudit } from "../audit.js";
 import { getVipView } from "../vip/service.js";
+import { PromptCodeError, ensurePromptCode } from "../auth/promptCode.js";
 
 ensureFirebaseAdmin();
 
@@ -20,7 +21,7 @@ ensureFirebaseAdmin();
 export const profileRouter = Router();
 
 const SUPER_ADMIN_EMAIL = (process.env.SUPER_ADMIN_EMAIL || "keolkanan@gmail.com").toLowerCase();
-const COLS = "id, role, email, phone, phone_e164, phone_verified, full_name, username, preferred_language, created_at";
+const COLS = "id, role, email, phone, phone_e164, phone_verified, full_name, username, preferred_language, created_at, prompt_code";
 
 // ------------------------------------------------------------------ input
 // Both spellings are accepted (the API uses snake_case in the task, the web app camelCase).
@@ -38,7 +39,7 @@ const FORBIDDEN = new Set([
   "role", "roles", "balance", "wallet", "coins", "status", "disabled", "frozen", "wallet_locked", "walletlocked",
   "agent_id", "agentid", "agent", "parent_id", "parentid", "parent", "sub_admin_id", "subadminid", "super_admin",
   "superadmin", "permissions", "slot", "fraud_strikes", "firebase_uid", "firebaseuid", "uid", "id", "user_id", "userid",
-  "created_at", "createdat", "phone_verified", "phoneverified", "phone_e164", "telegram_user_id", "telegram_chat_id",
+  "created_at", "createdat", "prompt_code", "promptcode", "referred_by_user_id", "referredbyuserid", "phone_verified", "phoneverified", "phone_e164", "telegram_user_id", "telegram_chat_id",
 ]);
 
 function normalizeBody(body: unknown, allowed: readonly string[]): Record<string, unknown> {
@@ -170,6 +171,7 @@ function toProfile(r: any, emailVerified: boolean | undefined, phoneOnly: boolea
     preferredLanguage: r.preferred_language ?? "en",
     loginMethod: phoneOnly ? "phone" : "email",
     createdAt: r.created_at,
+    promptCode: r.prompt_code ?? null,        // AK + 7 digits, every role; read-only
     editable: [...PROFILE_FIELDS],
     emailEditable: r.role !== "super_admin",   // the Super Admin email is fixed by SUPER_ADMIN_EMAIL on the server
   };
@@ -190,8 +192,13 @@ async function audit(c: Pick<PoolClient, "query">, actor: string, role: string, 
 
 // ------------------------------------------------------------------ routes
 profileRouter.get("/profile", async (req, res) => {
-  const row = await withDbRetry(() => loadRow(pool, req.user!.id));
+  let row = await withDbRetry(() => loadRow(pool, req.user!.id));
   if (!row) throw new HttpError(404, "Account not found", "ACCOUNT_NOT_FOUND");
+  // Viewing the profile assigns the AK code if the account somehow has none (idempotent; never fails the profile).
+  if (!row.prompt_code) {
+    await ensurePromptCode(pool, req.user!.id).then(() => withDbRetry(() => loadRow(pool, req.user!.id)))
+      .then((r) => { if (r) row = r; }).catch(() => {});
+  }
   // VIP level, progress and the 30-level ladder (customers only). It must never break the profile: if it fails the field is null.
   const vip = row.role === "customer"
     ? await getVipView(req.user!.id).catch((e: any) => {
@@ -200,6 +207,25 @@ profileRouter.get("/profile", async (req, res) => {
       })
     : null;
   res.json({ ...toProfile(row, req.user!.emailVerified, isPhoneOnly(req)), vip });
+});
+
+// AK Prompt / Invite Code of the signed-in account, any role. The body is ignored: nobody can choose or change a code.
+const promptCodeReply = async (userId: string) => {
+  try {
+    const { code, created } = await ensurePromptCode(pool, userId);
+    return { promptCode: code, created };
+  } catch (e) {
+    if (e instanceof PromptCodeError) throw new HttpError(e.status, e.message, e.code);
+    throw e;
+  }
+};
+profileRouter.get("/prompt-code", async (req, res) => {
+  const r = await withDbRetry(() => pool.query("select prompt_code from users where id = $1", [req.user!.id]));
+  if (!r.rows.length) throw new HttpError(404, "Account not found", "ACCOUNT_NOT_FOUND");
+  res.json({ promptCode: r.rows[0].prompt_code ?? null });
+});
+profileRouter.post("/prompt-code", async (req, res) => {
+  res.json(await promptCodeReply(req.user!.id));
 });
 
 profileRouter.patch("/profile", async (req, res) => {
