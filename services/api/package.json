@@ -15,6 +15,7 @@
     "test:games": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/games-test.ts",
     "test:arcade": "tsx sim/arcade-test.ts",
     "test:keno": "tsx sim/keno-test.ts",
+    "test:plinko": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/plinko-test.ts",
     "test:tank": "tsx sim/tank-test.ts",
     "test:arcade:db": "tsx sim/arcade-db-test.ts",
     "test:poker-house": "tsx sim/poker-house-test.ts",

@@ -99,9 +99,20 @@ gamesRouter.post("/wheel", async (req, res) => {
   const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
   res.json(await G.playInstant(uid(req), "wheel", b.amount, {}, b.idempotencyKey));
 });
+// Plinko: no rows/risk = the original 10-row board. rows (8 | 12 | 16) and risk (low | med | high) pick a board; sending only one
+// of them uses the default for the other (12 rows, med).
+const plinkoRows = z.union([z.literal(8), z.literal(12), z.literal(16)]);
+const plinkoRisk = z.enum(E.PLINKO_RISKS);
+gamesRouter.get("/plinko/odds", async (req, res) => {
+  const q = z.object({ rows: z.coerce.number().pipe(plinkoRows), risk: plinkoRisk }).parse(req.query);
+  const { rtp, maxPayout } = await arcadeInfo("plinko");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ rows: q.rows, risk: q.risk, slots: E.plinkoTableFor(rtp, q.rows, q.risk).map((x) => x.m), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
 gamesRouter.post("/plinko", async (req, res) => {
-  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
-  res.json(await G.playInstant(uid(req), "plinko", b.amount, {}, b.idempotencyKey));
+  const b = z.object({ amount, rows: plinkoRows.optional(), risk: plinkoRisk.optional(), idempotencyKey: idem }).parse(req.body);
+  const params = b.rows !== undefined || b.risk !== undefined ? { rows: b.rows ?? 12, risk: b.risk ?? "med" } : {};
+  res.json(await G.playInstant(uid(req), "plinko", b.amount, params, b.idempotencyKey));
 });
 gamesRouter.post("/multi-hot-5", async (req, res) => {
   const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);

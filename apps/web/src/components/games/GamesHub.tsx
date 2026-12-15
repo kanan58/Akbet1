@@ -483,7 +483,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         {game === "dice" && <DiceGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "coinflip" && <CoinflipGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "wheel" && <WheelGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
-        {game === "plinko" && <PlinkoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "plinko" && <PlinkoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} balance={bal} onSelectStake={setStake} />}
         {game === "crash" && (
           <CrashGame
             amount={amount}
