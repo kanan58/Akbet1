@@ -336,12 +336,12 @@ function spawn(g: Game, dt: number) {
 }
 
 /** Advance the battlefield by dt seconds. `held` is the direction the player is steering (or null). */
-export function update(g: Game, dt: number, held: Dir | null) {
+export function update(g: Game, dt: number, held: Dir | null, power = 1) {
   g.time += dt;
   g.me.reload = Math.max(0, g.me.reload - dt);
   g.me.muzzle = Math.max(0, g.me.muzzle - dt);
   if (g.status !== "play") { g.endT += dt; return; }
-  if (g.alive && held !== null) drive(g, g.me, held, 3.6 * dt);
+  if (g.alive && held !== null) drive(g, g.me, held, 3.6 * dt * power);
   moveFoes(g, dt);
   moveShots(g, dt);
   if (g.mode !== "play") return;

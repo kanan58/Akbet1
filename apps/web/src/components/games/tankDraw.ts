@@ -7,19 +7,24 @@ export const PX = N * TS;
 export interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; size: number; c: string }
 export interface Float { x: number; y: number; life: number; text: string }
 export interface Fx { parts: Particle[]; floats: Float[]; shake: number; flash: number; freeze: number }
-export const newFx = (): Fx => ({ parts: [], floats: [], shake: 0, flash: 0, freeze: 0 });
+const POOL = 200;
+export const newFx = (): Fx => ({ parts: Array.from({ length: POOL }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 1, c: "#fff" })), floats: [], shake: 0, flash: 0, freeze: 0 }); // life <= 0 = free slot
 
 export function burst(fx: Fx, tx: number, ty: number, colors: string[], n: number, speed = 130) {
-  for (let i = 0; i < n && fx.parts.length < 220; i++) {
+  let slot = 0;
+  for (let i = 0; i < n; i++) {
+    while (slot < fx.parts.length && fx.parts[slot]!.life > 0) slot++;
+    const p = fx.parts[slot];
+    if (!p) break; // pool is full: skip the rest instead of allocating
     const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random());
-    const max = 0.3 + Math.random() * 0.4;
-    fx.parts.push({ x: (tx + 0.5) * TS, y: (ty + 0.5) * TS, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: max, max, size: 2 + Math.random() * 4, c: colors[i % colors.length]! });
+    p.max = p.life = 0.3 + Math.random() * 0.4;
+    p.x = (tx + 0.5) * TS; p.y = (ty + 0.5) * TS; p.vx = Math.cos(a) * v; p.vy = Math.sin(a) * v;
+    p.size = 2 + Math.random() * 4; p.c = colors[i % colors.length]!;
   }
 }
 
 export function stepFx(fx: Fx, dt: number) {
-  for (const p of fx.parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; p.life -= dt; }
-  fx.parts = fx.parts.filter((p) => p.life > 0);
+  for (const p of fx.parts) if (p.life > 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; p.life -= dt; }
   for (const f of fx.floats) { f.y -= 26 * dt; f.life -= dt; }
   fx.floats = fx.floats.filter((f) => f.life > 0);
   fx.shake = Math.max(0, fx.shake - 26 * dt);
@@ -297,6 +302,7 @@ export function draw(ctx: C2D, g: Game, fx: Fx, hideMe: boolean) {
   }
   ctx.shadowBlur = 0;
   for (const p of fx.parts) {
+    if (p.life <= 0) continue;
     ctx.globalAlpha = Math.max(0, p.life / p.max);
     ctx.fillStyle = p.c;
     ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
