@@ -79,7 +79,7 @@ async function playInstantOnce(
       game === "dice" ? E.dice(s.rtp, params.target, params.over)
       : game === "coinflip" ? E.coinflip(s.rtp, params.pick)
       : game === "wheel" ? E.wheel(s.rtp)
-      : game === "plinko" ? E.plinko(s.rtp)
+      : game === "plinko" ? E.plinko(s.rtp, E.isPlinkoRows(params?.rows) && E.isPlinkoRisk(params?.risk) ? { rows: params.rows, risk: params.risk } : undefined)
       : E.multiHot5(s.rtp);
 
     const payout = Math.min(money(amount * out.multiplier), s.maxPayout); // published max win

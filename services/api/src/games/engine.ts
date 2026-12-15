@@ -138,18 +138,52 @@ export function wheel(rtp: number) {
   return { multiplier: t[idx].m, detail: { segment: idx, segments: t.map((x) => x.m) } };
 }
 
-// ---------- Plinko: 10 rows, ball goes left/right ----------
+// ---------- Plinko: ball goes left/right at every peg row ----------
+// Without options the original 10-row board is played (unchanged). With { rows, risk } the board has 8, 12 or 16 rows and the
+// payout row comes from PLINKO_SHAPES (same numbers as resolvers/plinko.ts), scaled so the expected return equals the configured RTP.
 const PLINKO_SHAPE = [10, 3, 1.5, 1, 0.6, 0.4, 0.6, 1, 1.5, 3, 10];
 const choose = (n: number, k: number) => { let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; };
 export function plinkoTable(rtp: number) {
   return scaleTable(PLINKO_SHAPE.map((m, k) => ({ m, p: choose(10, k) / 1024 })), rtp);
 }
-export function plinko(rtp: number) {
+
+export const PLINKO_ROWS = [8, 12, 16] as const;
+export const PLINKO_RISKS = ["low", "med", "high"] as const;
+export type PlinkoRows = (typeof PLINKO_ROWS)[number];
+export type PlinkoRisk = (typeof PLINKO_RISKS)[number];
+export interface PlinkoOpts { rows: PlinkoRows; risk: PlinkoRisk }
+
+/** Bin multipliers in hundredths (index = bin, symmetric). Binomial odds, 97.8-98.0% return before scaling. */
+export const PLINKO_SHAPES: Record<string, number[]> = {
+  "8_low": [493, 285, 146, 70, 50, 70, 146, 285, 493],
+  "8_med": [1030, 451, 154, 45, 30, 45, 154, 451, 1030],
+  "8_high": [2227, 624, 117, 24, 20, 24, 117, 624, 2227],
+  "12_low": [739, 511, 332, 199, 111, 63, 50, 63, 111, 199, 332, 511, 739],
+  "12_med": [1845, 1080, 568, 256, 97, 38, 30, 38, 97, 256, 568, 1080, 1845],
+  "12_high": [5302, 2345, 871, 253, 57, 21, 20, 21, 57, 253, 871, 2345, 5302],
+  "16_low": [1000, 758, 554, 387, 256, 159, 94, 59, 50, 59, 94, 159, 256, 387, 554, 758, 1000],
+  "16_med": [2817, 1897, 1205, 710, 378, 176, 73, 35, 30, 35, 73, 176, 378, 710, 1205, 1897, 2817],
+  "16_high": [9908, 5441, 2729, 1212, 456, 139, 39, 20, 20, 20, 39, 139, 456, 1212, 2729, 5441, 9908],
+};
+export const isPlinkoRows = (n: unknown): n is PlinkoRows => (PLINKO_ROWS as readonly unknown[]).includes(n);
+export const isPlinkoRisk = (r: unknown): r is PlinkoRisk => (PLINKO_RISKS as readonly unknown[]).includes(r);
+
+export function plinkoTableFor(rtp: number, rows: PlinkoRows, risk: PlinkoRisk) {
+  const shape = PLINKO_SHAPES[`${rows}_${risk}`];
+  if (!shape) throw new RangeError("bad plinko rows/risk");
+  return scaleTable(shape.map((m, k) => ({ m: m / 100, p: choose(rows, k) / 2 ** rows })), rtp);
+}
+
+export function plinko(rtp: number, opts?: PlinkoOpts) {
+  const rows = opts ? opts.rows : 10;
+  const t = opts ? plinkoTableFor(rtp, opts.rows, opts.risk) : plinkoTable(rtp);
   const path: number[] = [];
-  for (let i = 0; i < 10; i++) path.push(randomInt(0, 2));
+  for (let i = 0; i < rows; i++) path.push(randomInt(0, 2));
   const slot = path.reduce((a, b) => a + b, 0);
-  const t = plinkoTable(rtp);
-  return { multiplier: t[slot].m, detail: { path, slot, slots: t.map((x) => x.m) } };
+  return {
+    multiplier: t[slot].m,
+    detail: { path, slot, slots: t.map((x) => x.m), ...(opts ? { rows: opts.rows, risk: opts.risk } : {}) },
+  };
 }
 
 // ---------- Crash: multiplier grows until it crashes ----------

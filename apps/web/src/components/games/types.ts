@@ -12,6 +12,9 @@ export interface GameProps {
   resume?: any;
   /** Called once a hand is settled, so the hub can refresh the recent-rounds list. */
   onSettled?: () => void;
+  /** Games with their own quick-stake buttons (Plinko): the wallet balance and the hub's stake setter. */
+  balance?: string | number | null;
+  onSelectStake?: (v: number) => void;
 }
 
 // ---- Tank (server views: services/api/src/games/arcade.ts tankOpenView / tankSettle) ----
