@@ -521,6 +521,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onStart={startHilo}
             onGuess={guessHilo}
             onCashout={cashHilo}
+            balance={bal}
+            onSelectStake={setStake}
           />
         )}
         {game === "tank" && (

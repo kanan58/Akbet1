@@ -6,7 +6,7 @@ import "./batch1.css";
 type Lang = "en" | "am";
 
 // ---------- Web Audio synthesis: nothing to download ----------
-export type SfxName = "tap" | "gem" | "boom" | "win" | "lose" | "push" | "tick";
+export type SfxName = "tap" | "gem" | "boom" | "win" | "lose" | "push" | "tick" | "deal" | "chime" | "bust" | "fanfare";
 
 let ctx: AudioContext | null = null;
 function audio(): AudioContext | null {
@@ -57,6 +57,24 @@ function rumble(c: AudioContext, at: number, dur: number, vol: number) {
   src.start(at);
 }
 
+function flick(c: AudioContext, at: number) {
+  const len = Math.max(1, Math.floor(c.sampleRate * 0.07));
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
+  const src = c.createBufferSource();
+  src.buffer = buf;
+  const bp = c.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = 2800;
+  const g = c.createGain();
+  g.gain.value = 0.35;
+  src.connect(bp);
+  bp.connect(g);
+  g.connect(c.destination);
+  src.start(at);
+}
+
 const SFX: Record<SfxName, (c: AudioContext, step: number) => void> = {
   tap: (c) => tone(c, 520, 420, c.currentTime, 0.06, "square", 0.05),
   tick: (c) => tone(c, 900, 900, c.currentTime, 0.025, "square", 0.03),
@@ -83,6 +101,25 @@ const SFX: Record<SfxName, (c: AudioContext, step: number) => void> = {
     const t = c.currentTime;
     tone(c, 440, 440, t, 0.12, "triangle", 0.1);
     tone(c, 440, 440, t + 0.15, 0.12, "triangle", 0.1);
+  },
+  // casino table sounds (Hi-Lo): card flick, bell for a correct guess, bust, cash-out fanfare
+  deal: (c) => { flick(c, c.currentTime); tone(c, 240, 160, c.currentTime, 0.05, "triangle", 0.06); },
+  chime: (c, step) => {
+    const t = c.currentTime, f = 988 * Math.pow(1.05, Math.min(step, 12));
+    tone(c, f, f, t, 0.4, "sine", 0.12);
+    tone(c, f * 1.5, f * 1.5, t + 0.07, 0.45, "sine", 0.09);
+    tone(c, f * 2, f * 2, t + 0.14, 0.5, "sine", 0.06);
+  },
+  bust: (c) => {
+    const t = c.currentTime;
+    tone(c, 196, 92, t, 0.5, "sawtooth", 0.1);
+    tone(c, 147, 70, t + 0.12, 0.55, "square", 0.05);
+    rumble(c, t, 0.3, 0.12);
+  },
+  fanfare: (c) => {
+    const t = c.currentTime;
+    [523, 659, 784, 1046, 1318].forEach((f, i) => tone(c, f, f, t + i * 0.09, 0.24, "triangle", 0.13));
+    [1046, 1318, 1568].forEach((f) => tone(c, f, f, t + 0.5, 0.7, "sine", 0.09));
   },
 };
 
