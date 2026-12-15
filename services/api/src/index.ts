@@ -19,6 +19,7 @@ import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
 import { profileRouter } from "./routes/profile.js";
+import { vipMeRouter, vipAdminRouter } from "./vip/routes.js";
 import { expireStaleRounds } from "./games/play.js";
 import { adminExtraRouter, opsExtraRouter, historyRouter, createStaffAccount } from "./admin/routes.js";
 import { normalizeEmail } from "./authGate.js";
@@ -146,6 +147,7 @@ const perUser = (limit: number) => rateLimit({
 
 app.get("/me", (req, res) => res.json({ ...req.user, simulationMode: runtimeMode.simulationMode }));
 app.use("/me", perUser(30), profileRouter);   // GET/PATCH /me/profile, POST /me/change-password (all roles)
+app.use("/me", perUser(30), vipMeRouter);     // GET /me/vip-levels (customers): 30-level VIP view, same object as `vip` in GET /me/profile
 
 app.use("/wallet", walletRouter);
 
@@ -213,6 +215,8 @@ app.use("/sub-admin/sports", staffNetwork, requireRole("super_admin", "sub_admin
 app.use("/admin/agent-cycles", staffNetwork, requireRole("super_admin"), adminCycleRouter);
 app.use("/super-admin/agent-cycles", staffNetwork, requireRole("super_admin"), adminCycleRouter);
 app.use("/sub-admin/agent-cycles", staffNetwork, requireRole("super_admin", "sub_admin"), adminCycleRouter);
+app.use("/admin/vip", staffNetwork, requireRole("super_admin"), vipAdminRouter);          // VIP stats, one player's VIP state, promo on/off
+app.use("/super-admin/vip", staffNetwork, requireRole("super_admin"), vipAdminRouter);
 app.use("/admin", staffNetwork, requireRole("super_admin"), adminRouter, adminExtraRouter);
 app.use("/admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
 app.use("/super-admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);

@@ -8,6 +8,7 @@ import { ensureFirebaseAdmin } from "../firebaseAdmin.js";
 import { normalizeEmail } from "../authGate.js";
 import { PASSWORD_MESSAGE, isPhoneLoginEmail, passwordOk, phoneLoginEmail, toE164 } from "../auth/identity.js";
 import { logAdminAudit } from "../audit.js";
+import { getVipView } from "../vip/service.js";
 
 ensureFirebaseAdmin();
 
@@ -191,7 +192,14 @@ async function audit(c: Pick<PoolClient, "query">, actor: string, role: string, 
 profileRouter.get("/profile", async (req, res) => {
   const row = await withDbRetry(() => loadRow(pool, req.user!.id));
   if (!row) throw new HttpError(404, "Account not found", "ACCOUNT_NOT_FOUND");
-  res.json(toProfile(row, req.user!.emailVerified, isPhoneOnly(req)));
+  // VIP level, progress and the 30-level ladder (customers only). It must never break the profile: if it fails the field is null.
+  const vip = row.role === "customer"
+    ? await getVipView(req.user!.id).catch((e: any) => {
+        console.warn(JSON.stringify({ severity: "WARNING", message: "vip view failed: " + String(e?.message ?? e).slice(0, 160) }));
+        return null;
+      })
+    : null;
+  res.json({ ...toProfile(row, req.user!.emailVerified, isPhoneOnly(req)), vip });
 });
 
 profileRouter.patch("/profile", async (req, res) => {

@@ -19,6 +19,8 @@
     "test:poker-house": "tsx sim/poker-house-test.ts",
     "test:poker-house:db": "tsx sim/poker-house-db-test.ts",
     "test:pay": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/pay-test.ts",
+    "test:vip": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/vip-test.ts",
+    "test:vip:db": "tsx sim/vip-db-test.ts",
     "test:cycle": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/agent-cycle-test.ts",
     "test:cycle:db": "tsx sim/agent-cycle-db-test.ts"
   },

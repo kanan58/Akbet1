@@ -7,6 +7,7 @@ import { api } from "../lib/firebase";
 import { emailProblem, friendly, passwordProblem } from "../lib/authErrors";
 import { normalizePhone } from "../lib/phone";
 import { logout, useLang } from "../ui";
+import { VipCard, type VipData } from "./VipCard";
 
 // "My Account" drawer. Opened from the avatar in the upper-right header of every dashboard (customer, agent, sub-admin,
 // super admin) and from the "Account" item of the customer bottom navigation (variant="nav").
@@ -29,6 +30,7 @@ type Profile = {
   preferredLanguage: string;
   loginMethod: "email" | "phone";
   emailEditable: boolean;
+  vip?: VipData | null; // customers only; GET only (a PATCH response has no vip, so the spread merges keep the old one)
 };
 type Msg = { tone: "ok" | "bad"; text: string } | null;
 type View = "home" | "info" | "edit" | "password";
@@ -409,6 +411,8 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
                   </span>
                 </div>
               </section>
+
+              {isCustomer && profile.vip ? <VipCard vip={profile.vip} /> : null}
 
               {hintText && <p className="apm-hintcard" role="status">{hintText}</p>}
 
