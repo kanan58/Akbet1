@@ -65,6 +65,7 @@ const T: Record<Lang, Record<string, string>> = {
     hintMigration: "The profile service is not ready. Ask the administrator to apply database migration 023 and redeploy the API.",
     hintApi: "The profile endpoints are not on the API yet. Deploy the latest API version.",
     hintPw: "Password checks are not set up on the server (FIREBASE_WEB_API_KEY is missing). Email, phone and password changes are unavailable until it is set.",
+    hintFriendly: "This feature is not available right now. Please try again later.",
   },
   am: {
     myAccount: "የእኔ መለያ", account: "መለያ", close: "ዝጋ", back: "ተመለስ", loading: "በመጫን ላይ...", retry: "እንደገና ሞክር",
@@ -86,6 +87,7 @@ const T: Record<Lang, Record<string, string>> = {
     hintMigration: "የመገለጫ አገልግሎቱ ዝግጁ አይደለም። አስተዳዳሪው የዳታቤዝ ማሻሻያ 023 እንዲተገብር እና API እንደገና እንዲያሰማራ ይጠይቁ።",
     hintApi: "የመገለጫ አገልግሎቶች በAPI ላይ ገና የሉም። የቅርብ ጊዜውን የAPI ስሪት ያሰማሩ።",
     hintPw: "የይለፍ ቃል ማረጋገጫ በአገልጋዩ ላይ አልተዘጋጀም (FIREBASE_WEB_API_KEY የለም)። እስኪዘጋጅ ድረስ ኢሜይል፣ ስልክ እና የይለፍ ቃል መቀየር አይቻልም።",
+    hintFriendly: "ይህ አገልግሎት አሁን አይገኝም። እባክዎ ቆይተው እንደገና ይሞክሩ።",
   },
 };
 
@@ -217,7 +219,7 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
       .catch((e: any) => {
         setLoadErr(messageOf(e, lang));
         if (e?.status === 404) setHint("api");
-        else if (typeof e?.status === "number" && e.status >= 500) setHint("migration");
+        else if (typeof e?.status === "number" && e.status >= 500 && e.status !== 503 && !e?.code) setHint("migration");
       });
   };
   useEffect(() => { if (!cache) load(); }, []);
@@ -356,7 +358,9 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
   };
 
   const title = view === "info" || view === "edit" ? s.profileInfo : view === "password" ? s.changePw : s.myAccount;
-  const hintText = hint === "migration" ? s.hintMigration : hint === "api" ? s.hintApi : hint === "pwkey" ? s.hintPw : "";
+  // Technical setup hints (migration / env var names) are for staff. Customers only see a plain, friendly message.
+  const staffView = (!!role && role !== "customer") || (typeof location !== "undefined" && /^\/(agent|sub-admin|super-admin|admin)(\/|$)/.test(location.pathname));
+  const hintText = !hint ? "" : !staffView ? s.hintFriendly : hint === "migration" ? s.hintMigration : hint === "api" ? s.hintApi : s.hintPw;
   const who = profile ? (profile.fullName || (profile.username ? `@${profile.username}` : profile.email ? maskEmail(profile.email) : maskPhone(profile.phone)) || s.account) : s.account;
 
   const panel = open ? (
@@ -422,8 +426,8 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
                     <Row icon="up" label={s.withdrawal} href="/wallet?tab=withdraw" onClick={closeDrawer} />
                     <Row icon="clock" label={s.pendingWd} href="/wallet?tab=withdraw" onClick={closeDrawer}
                       badge={pendingWd ? `${pendingWd} ${s.pendingN}` : undefined} />
-                    <Row icon="receipt" label={s.payHistory} href="/history" onClick={closeDrawer} />
-                    <Row icon="dice" label={s.betHistory} href="/history" onClick={closeDrawer} />
+                    <Row icon="receipt" label={s.payHistory} href="/history#payments" onClick={closeDrawer} />
+                    <Row icon="dice" label={s.betHistory} href="/history#bets" onClick={closeDrawer} />
                   </div>
                 </>
               ) : (
