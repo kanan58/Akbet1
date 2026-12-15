@@ -6,6 +6,12 @@ export interface GameProps {
   lastOut: any;
   runBet: (path: string, body: object) => Promise<any>;
   onRoundUpdate?: (roundId: string, bal?: string) => void;
+  /** Multi-step games (the poker games): POST one step of an open round (play / fold / set). Sends exactly the body it is given. */
+  runAction?: (path: string, body: object) => Promise<any>;
+  /** The open round of this game from GET /games/active, so a reload or a lost connection can continue the hand. */
+  resume?: any;
+  /** Called once a hand is settled, so the hub can refresh the recent-rounds list. */
+  onSettled?: () => void;
 }
 
 // ---- Tank (server views: services/api/src/games/arcade.ts tankOpenView / tankSettle) ----

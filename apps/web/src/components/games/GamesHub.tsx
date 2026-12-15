@@ -38,6 +38,8 @@ const HiLoGame = dynamic(() => import("./HiLoGame"), { ssr: false, loading: Game
 const RpsGame = dynamic(() => import("./RpsGame"), { ssr: false, loading: GameLoading });
 const KenoGame = dynamic(() => import("./KenoGame"), { ssr: false, loading: GameLoading });
 const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading: GameLoading });
+const ThreeCardPokerGame = dynamic(() => import("./ThreeCardPokerGame"), { ssr: false, loading: GameLoading });
+const PaiGowPokerGame = dynamic(() => import("./PaiGowPokerGame"), { ssr: false, loading: GameLoading });
 const TankGame = dynamic(() => import("./TankGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
@@ -55,7 +57,15 @@ const GAMES = [
   ["keno", "🎱"],
   ["scratch", "🎟️"],
   ["tank", "🛡️"],
+  ["three_card_poker", "♠️"],
+  ["pai_gow_poker", "🎴"],
 ] as const;
+
+// Names of the two poker games (the older games take their names from the shared dictionary).
+const POKER_NAMES: Record<"en" | "am", Record<string, string>> = {
+  en: { three_card_poker: "Three Card Poker", pai_gow_poker: "Pai Gow Poker" },
+  am: { three_card_poker: "ሶስት ካርድ ፖከር", pai_gow_poker: "ፓይ ጋው ፖከር" },
+};
 
 const L: Record<"en" | "am", Record<string, string>> = {
   en: {
@@ -84,6 +94,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const me = useGuard(["customer"]);
   const { t, lang } = useLang();
   const l = L[lang];
+  const gname = (g: string) => POKER_NAMES[lang][g] ?? t(g);
   const [game, setGame] = useState(initialGame);
   const [amount, setAmount] = useState(10);
   const [mineCount, setMineCount] = useState(3);
@@ -92,6 +103,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [mines, setMines] = useState<number[]>([]);
   const [minesInfo, setMinesInfo] = useState<{ multiplier: number; next: number } | null>(null);
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
+  const [resume, setResume] = useState<any>(null);      // open poker hand from /games/active
   const [tank, setTank] = useState<any>(null);          // open Tank round (server view) or null
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
   const [out, setOut] = useState<any>(null);
@@ -118,6 +130,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setCrashInfo(null);
     } else if (r.game === "hilo") {
       setHilo(r);
+      setCrashInfo(null);
+    } else if (r.game === "three_card_poker" || r.game === "pai_gow_poker") {
+      setResume(r);
       setCrashInfo(null);
     } else if (r.game === "tank") {
       setTank(r);
@@ -189,10 +204,14 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     const res = await run(() => post(path, { ...body, idempotencyKey: key }), { deferBalance: isSlot });
     if (res) {
       idemKeyRef.current = newKey();      // a lost answer keeps the SAME key, so a retry can never charge twice
-      if (!isSlot) loadHistory();
+      if (/\/deal$/.test(path)) { if (res.roundId) setRound(res.roundId); } // poker: the hand is open now, the bet chips stay locked
+      else if (!isSlot) loadHistory();
     }
     return res;
   };
+
+  // One step of an open poker hand (play / fold / set). The game sends its own idempotency key for every step.
+  const runAction = (path: string, body: object) => run(() => post(path, body));
 
   const startCrash = async () => {
     if (!validBet()) return;
@@ -343,7 +362,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setTank(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
-    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank")) {
+    setResume(null);
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank" || g === "three_card_poker" || g === "pai_gow_poker")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -414,7 +434,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         <div className="scroll">
           {GAMES.map(([g, ic]) => (
             <button type="button" key={g} className={"tab" + (g === game ? " on" : "")} onClick={() => choose(g)}>
-              {ic} {t(g)}
+              {ic} {gname(g)}
             </button>
           ))}
         </div>
@@ -482,6 +502,14 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         {game === "rps" && <RpsGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "keno" && <KenoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "scratch" && <ScratchGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "three_card_poker" && (
+          <ThreeCardPokerGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet}
+            runAction={runAction} resume={resume} onRoundUpdate={(id) => setRound(id)} onSettled={loadHistory} />
+        )}
+        {game === "pai_gow_poker" && (
+          <PaiGowPokerGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet}
+            runAction={runAction} resume={resume} onRoundUpdate={(id) => setRound(id)} onSettled={loadHistory} />
+        )}
         {game === "hilo" && (
           <HiLoGame
             amount={amount}
@@ -540,7 +568,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && game !== "keno" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
@@ -573,7 +601,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         {history.map((r) => (
           <div key={r.roundId} className="item">
             <div>
-              <span className="row-wrap">{t(r.game)} <Badge s={r.status} /></span>
+              <span className="row-wrap">{gname(r.game)} <Badge s={r.status} /></span>
               <div className="muted tabular" style={{ fontSize: 11 }}>{r.multiplier}x · {new Date(r.createdAt).toLocaleTimeString()}</div>
               {r.game === "dice" && diceSummary(r.outcome, lang) && <div className="muted" style={{ fontSize: 11 }}>{diceSummary(r.outcome, lang)}</div>}
             </div>
