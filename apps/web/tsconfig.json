@@ -5,6 +5,7 @@
     "module": "esnext", "moduleResolution": "bundler", "resolveJsonModule": true,
     "isolatedModules": true, "jsx": "preserve", "incremental": true,
     "allowImportingTsExtensions": true,
+    "types": ["node"], "noUncheckedSideEffectImports": false, // TypeScript 7: @types are no longer auto-included, and CSS side-effect imports are checked by default
     "plugins": [{ "name": "next" }]
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
