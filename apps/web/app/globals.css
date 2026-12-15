@@ -578,3 +578,18 @@ th { color: var(--text-muted); font-weight: 700; font-size: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Shared site footer (rendered once from app/layout.tsx; text only, no images) */
+.site-footer {
+  margin: 0;
+  padding: 14px 14px 18px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.site-footer p { margin: 0 auto; max-width: 560px; }
+/* Pages with the fixed bottom nav: keep the footer text clear of it (nav is 56px + safe area). */
+.nav ~ .site-footer { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
