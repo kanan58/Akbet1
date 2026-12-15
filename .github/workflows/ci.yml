@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: services/api } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: apps/web } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
@@ -58,7 +58,7 @@ jobs:
   migrations:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: node db/check-migrations.mjs
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: services/api } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
@@ -104,7 +104,7 @@ jobs:
       DIRECT_URL: postgres://postgres:postgres@localhost:5432/akbet_test
     defaults: { run: { working-directory: services/api } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install
