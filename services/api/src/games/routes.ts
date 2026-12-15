@@ -307,7 +307,7 @@ adminGamesRouter.get("/tank/payout", async (_req, res) => {
 });
 adminGamesRouter.put("/tank/payout", async (req, res) => {
   const b = z.object({
-    payoutPercent: z.number({ invalid_type_error: "payoutPercent must be a number", required_error: "payoutPercent is required" }),
+    payoutPercent: z.number({ error: (iss) => (iss.input === undefined ? "payoutPercent is required" : "payoutPercent must be a number") }),
     reason: z.string().trim().min(3).max(200),
   }).parse(req.body);
   let percent: number;
