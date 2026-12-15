@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import BrandLogo from "../BrandLogo";
 import Link from "next/link";
 import { api } from "../../lib/firebase";
 import { friendly } from "../../lib/authErrors";
@@ -92,7 +93,7 @@ export default function CustomerDashboard() {
   return (
     <CustomerShell>
       <div className="top">
-        <h1>AKbet</h1>
+        <h1 className="brand-h1"><BrandLogo size="sm" priority /></h1>
         <div className="row-wrap">
           <button type="button" className="btn small ghost" onClick={load}>{t("refresh")}</button>
           <ThemeSwitch />

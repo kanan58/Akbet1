@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import BrandLogo from "../src/components/BrandLogo";
 import { useRouter } from "next/navigation";
 import {
   GoogleAuthProvider, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, signOut,
@@ -142,7 +143,7 @@ export default function Login() {
     return (
       <main className="wrap" style={{ paddingTop: 40 }}>
         <div className="top">
-          <h1 style={{ fontSize: 34, margin: 0 }}>AKbet</h1>
+          <h1 className="brand-h1"><BrandLogo priority /></h1>
         </div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>{T.en.login}</h3>
@@ -156,7 +157,7 @@ export default function Login() {
   return (
     <main className="wrap" style={{ paddingTop: 40 }}>
       <div className="top">
-        <h1 style={{ fontSize: 34, margin: 0 }}>AKbet</h1>
+        <h1 className="brand-h1"><BrandLogo priority /></h1>
         <div className="row-wrap">
           <ThemeSwitch />
           <button className="btn small ghost" type="button" onClick={toggle}>{lang === "en" ? "አማርኛ" : "English"}</button>
