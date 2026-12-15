@@ -1,4 +1,5 @@
 import { Pool, PoolClient } from 'pg';
+import { dropAfterCommit, runAfterCommit } from '../agentCycle/afterCommit.js';
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 const hasSslMode = !!databaseUrl && /[?&]sslmode=/i.test(databaseUrl);
@@ -31,8 +32,10 @@ export async function withTx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
     await c.query('BEGIN');
     const out = await fn(c);
     await c.query('COMMIT');
+    runAfterCommit(c);
     return out;
   } catch (e) {
+    dropAfterCommit(c);
     await c.query('ROLLBACK').catch(() => {});
     throw e;
   } finally {
