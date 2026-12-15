@@ -11,7 +11,7 @@
     "dev": "npm run dev --workspace=apps/web",
     "build": "npm run build --workspace=services/api && npm run build --workspace=apps/web",
     "lint": "npm run typecheck --workspace=services/api && npm run typecheck --workspace=apps/web",
-    "test": "npm run test:auth --workspace=services/api && npm run test:sports --workspace=services/api && npm run test:games --workspace=services/api && npm run test:pay --workspace=services/api && npm run test:vip --workspace=services/api && npm run test:auth --workspace=apps/web",
+    "test": "npm run test:auth --workspace=services/api && npm run test:prompt --workspace=services/api && npm run test:sports --workspace=services/api && npm run test:games --workspace=services/api && npm run test:pay --workspace=services/api && npm run test:vip --workspace=services/api && npm run test:auth --workspace=apps/web",
     "clean": "rm -rf apps/web/.next apps/web/out services/api/dist"
   }
 }

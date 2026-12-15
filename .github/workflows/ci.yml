@@ -18,6 +18,7 @@ jobs:
       - run: npm run build
       - run: npm run test:sports
       - run: npm run test:auth
+      - run: npm run test:prompt
       - run: npm run test:arcade
       - run: npm run test:keno
       - run: npm run test:poker-house

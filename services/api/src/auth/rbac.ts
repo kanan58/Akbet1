@@ -6,6 +6,7 @@ import { isDbUnavailable, withDbRetry } from '../db.js';
 import { ensureFirebaseAdmin, hasFirebaseCredentials } from '../firebaseAdmin.js';
 import { gate } from '../authGate.js';
 import { isPhoneLoginEmail } from './identity.js';
+import { isPromptCodeExempt } from './promptCode.js';
 
 ensureFirebaseAdmin();
 
@@ -79,6 +80,16 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       // Link a pre-existing account by email ONLY when Firebase says the email is verified.
       if (verified) {
         await withDbRetry(() => pool.query('UPDATE users SET firebase_uid=$2 WHERE LOWER(email)=$1 AND firebase_uid IS NULL', [email, decoded.uid]));
+      }
+
+      // Registration gate: a token alone never creates an account. Only the Super Admin (and exempt emails) may be created here;
+      // everyone else signs up through /auth/register with an AK invite code. Existing and admin-prepared rows pass through.
+      if (!isSuperEmail && !isPromptCodeExempt(email)) {
+        const known = await withDbRetry(() => pool.query(
+          'SELECT 1 FROM users WHERE firebase_uid=$1 OR LOWER(email)=$2 LIMIT 1', [decoded.uid, email]));
+        if (!known.rowCount) {
+          throw new HttpError(403, 'Sign up with an AK invite code first.', 'PROMPT_CODE_REQUIRED');
+        }
       }
 
       ({ rows } = await withDbRetry(() => pool.query(
@@ -161,7 +172,7 @@ const SUB_ADMIN_ALLOWED_WRITES: RegExp[] = [
   /^\/(ops|sub-admin)\/users\/[0-9a-fA-F-]{36}\/freeze$/,
   /^\/(ops|sub-admin)\/alerts\/[^/]+\/resolve$/,
   /^\/(ops|sub-admin)\/sports\/events\/[^/]+\/suspend$/,
-  /^\/me\/(profile|change-password)$/,   // their own profile and password (never anyone else's)
+  /^\/me\/(profile|change-password|prompt-code)$/,   // their own profile, password and invite code (never anyone else's)
 ];
 
 /** Global guard: sub_admins may read, plus the small allow-list above. Mount right after authenticate. */

@@ -30,6 +30,7 @@ type Profile = {
   preferredLanguage: string;
   loginMethod: "email" | "phone";
   emailEditable: boolean;
+  promptCode?: string | null; // AK + 7 digits, every role (read-only; assigned by the server)
   vip?: VipData | null; // customers only; GET only (a PATCH response has no vip, so the spread merges keep the old one)
 };
 type Msg = { tone: "ok" | "bad"; text: string } | null;
@@ -52,6 +53,8 @@ const T: Record<Lang, Record<string, string>> = {
     loadFail: "Could not load your profile.", language: "Language", notSet: "Not set",
     profileInfo: "Profile info", changePw: "Change password", logout: "Log out", edit: "Edit", cancel: "Cancel",
     walletGroup: "Wallet & history", accountGroup: "Account", statusGroup: "Account status",
+    akTitle: "My AK invite code", akHint: "Share this code with people you invite. New members need an existing code to sign up.",
+    akGenerate: "Generate Code", akGenerating: "Generating…", akCopy: "Copy", akCopied: "Copied", akFail: "Could not get your code. Try again.",
     deposit: "Deposit", withdrawal: "Withdrawal", pendingWd: "Pending withdrawals", payHistory: "Payments history", betHistory: "Betting history",
     pendingN: "pending", role: "Role", status: "Status", active: "Active", signIn: "Sign-in", byEmail: "Email", byPhone: "Phone number",
     emailLbl: "Email", phoneLbl: "Phone", verified: "Verified", unverified: "Not verified", fixed: "Fixed by the server",
@@ -74,6 +77,8 @@ const T: Record<Lang, Record<string, string>> = {
     loadFail: "መገለጫዎን መጫን አልተቻለም።", language: "ቋንቋ", notSet: "አልተሞላም",
     profileInfo: "የመገለጫ መረጃ", changePw: "የይለፍ ቃል ቀይር", logout: "ውጣ", edit: "አርትዕ", cancel: "ተው",
     walletGroup: "ቦርሳ እና ታሪክ", accountGroup: "መለያ", statusGroup: "የመለያ ሁኔታ",
+    akTitle: "የእኔ AK መጋበዣ ኮድ", akHint: "ይህን ኮድ ለሚጋብዙዋቸው ሰዎች ያጋሩ። አዲስ አባላት ለመመዝገብ ነባር ኮድ ያስፈልጋቸዋል።",
+    akGenerate: "ኮድ ፍጠር", akGenerating: "እየፈጠረ ነው…", akCopy: "ቅዳ", akCopied: "ተቀድቷል", akFail: "ኮዱን ማግኘት አልተቻለም። እንደገና ይሞክሩ።",
     deposit: "ገንዘብ አስገባ", withdrawal: "ገንዘብ አውጣ", pendingWd: "በመጠባበቅ ላይ ያሉ ማውጣቶች", payHistory: "የክፍያ ታሪክ", betHistory: "የውርርድ ታሪክ",
     pendingN: "በመጠባበቅ ላይ", role: "ሚና", status: "ሁኔታ", active: "ንቁ", signIn: "መግቢያ", byEmail: "ኢሜይል", byPhone: "ስልክ ቁጥር",
     emailLbl: "ኢሜይል", phoneLbl: "ስልክ", verified: "የተረጋገጠ", unverified: "አልተረጋገጠም", fixed: "በአገልጋዩ የተወሰነ",
@@ -213,6 +218,9 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
   const [reauth, setReauth] = useState<string | null>(null);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [codeErr, setCodeErr] = useState(false);
 
   const load = () => {
     setLoadErr("");
@@ -359,6 +367,29 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
     }
   };
 
+  // AK invite code: the server assigns it (idempotent); the button only asks for it, the Copy button only copies it.
+  const generateCode = async () => {
+    setCodeBusy(true); setCodeErr(false);
+    try {
+      const r: any = await postJson("/me/prompt-code", {});
+      if (!r?.promptCode) throw new Error("no code");
+      setProfile((p) => { const n = p ? { ...p, promptCode: r.promptCode as string } : p; cache = n; return n; });
+    } catch { setCodeErr(true); }
+    setCodeBusy(false);
+  };
+  const copyCode = async (code: string) => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(code); ok = true; } catch {}
+    if (!ok) {                                   // older / non-secure browsers: select + execCommand
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = code; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+        document.body.appendChild(ta); ta.select(); ok = document.execCommand("copy"); document.body.removeChild(ta);
+      } catch {}
+    }
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2000); }
+  };
+
   const title = view === "info" || view === "edit" ? s.profileInfo : view === "password" ? s.changePw : s.myAccount;
   // Technical setup hints (migration / env var names) are for staff. Customers only see a plain, friendly message.
   const staffView = (!!role && role !== "customer") || (typeof location !== "undefined" && /^\/(agent|sub-admin|super-admin|admin)(\/|$)/.test(location.pathname));
@@ -402,6 +433,22 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
                 <div className="apm-contact">
                   <span>✉ {profile.email ? maskEmail(profile.email) : s.notSet}</span>
                   <span>☎ {profile.phone ? maskPhone(profile.phone) : s.notSet}</span>
+                </div>
+                <div className="apm-code" aria-label={s.akTitle}>
+                  <span className="apm-codel">{s.akTitle}</span>
+                  {profile.promptCode ? (
+                    <div className="apm-coder">
+                      <code className="apm-codev" aria-live="polite">{profile.promptCode}</code>
+                      <button type="button" className="apm-codeb" onClick={() => copyCode(profile.promptCode as string)}>
+                        {copied ? "✓ " + s.akCopied : s.akCopy}
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="apm-codeb gen" disabled={codeBusy} onClick={generateCode}>
+                      {codeBusy ? s.akGenerating : s.akGenerate}
+                    </button>
+                  )}
+                  <span className="apm-codeh">{codeErr ? s.akFail : s.akHint}</span>
                 </div>
                 <div className="apm-lang" role="group" aria-label={s.language}>
                   <span className="muted">{s.language}</span>
@@ -594,6 +641,14 @@ const CSS = `
 .apm-note{margin:0;font-size:13px;font-weight:600}
 .apm-note.ok{color:var(--accent-emerald,#2ee59d)}
 .apm-note.bad{color:var(--accent-coral,#ff6b7a)}
+.apm-code{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:10px 12px;border-radius:12px;border:1px dashed var(--accent-gold,#f5b718);text-align:left}
+.apm-codel{font-size:12px;font-weight:600;color:var(--muted,#94a3b8)}
+.apm-coder{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.apm-codev{font:700 20px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:1.5px;overflow-wrap:anywhere;user-select:all}
+.apm-codeb{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid var(--accent-gold,#f5b718);background:transparent;color:inherit;font-weight:600;cursor:pointer}
+.apm-codeb.gen{background:var(--accent-gold,#f5b718);color:#111}
+.apm-codeb:disabled{opacity:.6;cursor:default}
+.apm-codeh{font-size:12px;color:var(--muted,#94a3b8)}
 .apm-hintcard{margin:0;padding:10px 12px;border-radius:12px;border:1px solid var(--accent-gold,#f5b718);background:var(--accent-gold-soft,rgba(245,183,24,.15));font-size:13px;line-height:1.4}
 .apm-body form{display:flex;flex-direction:column;gap:8px}
 `;

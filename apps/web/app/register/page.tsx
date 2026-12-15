@@ -7,6 +7,7 @@ import { FormField, StatusNotice, ThemeSwitch, homeFor, useLang } from "../../sr
 import { MSG, emailProblem, passwordProblem } from "../../src/lib/authErrors";
 import { normalizePhone } from "../../src/lib/phone";
 import { failText, registerStart, registerVerify, type Method } from "../../src/lib/authApi";
+import { normalizePromptCode, promptCodeProblem } from "../../src/lib/promptCode";
 
 const T = {
   en: {
@@ -22,6 +23,8 @@ const T = {
     code: "6-digit code", finish: "Create my account", back: "Change details", again: "Start again", againIn: "Start again in",
     resend: "Send a new code", footer: "18+ only. Play responsibly.",
     badCode: "Enter the 6 digits.",
+    ak: "AK invite code", akHint: "Required. New here? Ask an existing customer or your inviter (agent) for their code. It looks like AK1234567.",
+    akRequired: "Enter the AK invite code to continue.", akBad: "The code must be AK followed by 7 digits, for example AK1234567.",
   },
   am: {
     title: "መለያ ፍጠር", byPhone: "ስልክ ቁጥር", byEmail: "ኢሜይል",
@@ -36,6 +39,8 @@ const T = {
     code: "ባለ 6 አሃዝ ኮድ", finish: "መለያዬን ፍጠር", back: "መረጃ ቀይር", again: "እንደገና ጀምር", againIn: "እንደገና ለመጀመር",
     resend: "አዲስ ኮድ ላክ", footer: "ከ18 ዓመት በላይ ብቻ። በኃላፊነት ይጫወቱ።",
     badCode: "6 አሃዞችን ያስገቡ።",
+    ak: "የAK መጋበዣ ኮድ", akHint: "ግዴታ ነው። አዲስ ነዎት? ከነባር ደንበኛ ወይም ከጋባዥዎ (ወኪል) ኮዳቸውን ይጠይቁ። ለምሳሌ AK1234567።",
+    akRequired: "ለመቀጠል የAK መጋበዣ ኮድ ያስገቡ።", akBad: "ኮዱ AK እና 7 አሃዞች መሆን አለበት፣ ለምሳሌ AK1234567።",
   },
 };
 
@@ -47,6 +52,7 @@ export default function Register() {
   const [method, setMethod] = useState<Method>("telegram");
   const [step, setStep] = useState<"form" | "code">("form");
   const [fullName, setFullName] = useState("");
+  const [promptCode, setPromptCode] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -74,6 +80,9 @@ export default function Register() {
 
   const start = () => run(async () => {
     const phoneOk = normalizePhone(phone);
+    const akProblem = promptCodeProblem(promptCode);          // the server checks it again; this only saves a round trip
+    if (akProblem) throw bad(akProblem === "required" ? s.akRequired : s.akBad);
+    const ak = normalizePromptCode(promptCode);
     if (method === "telegram" && !phoneOk) throw bad(s.phoneBad);
     if (method === "email") {
       const p = emailProblem(email);
@@ -84,8 +93,8 @@ export default function Register() {
     if (pw) throw bad(MSG[lang][pw]);
     if (password !== confirm) throw bad(s.mismatch);
     const r = await registerStart(method === "telegram"
-      ? { method, phone: phoneOk!, password, fullName: fullName.trim() || undefined }
-      : { method, email: email.trim(), phone: phoneOk ?? undefined, password, fullName: fullName.trim() || undefined });
+      ? { method, phone: phoneOk!, password, fullName: fullName.trim() || undefined, promptCode: ak }
+      : { method, email: email.trim(), phone: phoneOk ?? undefined, password, fullName: fullName.trim() || undefined, promptCode: ak });
     setChallengeId(r.challengeId);
     setDeepLink(r.deepLink ?? "");
     setOtp("");
@@ -137,6 +146,13 @@ export default function Register() {
                 <button type="button" className={`btn small${method === "telegram" ? "" : " ghost"}`} onClick={() => change("telegram")}>{s.byPhone}</button>
                 <button type="button" className={`btn small${method === "email" ? "" : " ghost"}`} onClick={() => change("email")}>{s.byEmail}</button>
               </div>
+
+              <FormField label={s.ak + " *"} htmlFor="ak">
+                <input id="ak" className="input" required aria-required="true" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                  maxLength={14} inputMode="text" suppressHydrationWarning value={promptCode} placeholder="AK1234567"
+                  onChange={(e) => setPromptCode(e.target.value.toUpperCase())} style={{ letterSpacing: 1, fontWeight: 600 }} />
+                <small className="muted">{s.akHint}</small>
+              </FormField>
 
               <FormField label={s.name} htmlFor="name">
                 <input id="name" className="input" autoComplete="name" suppressHydrationWarning value={fullName} onChange={(e) => setFullName(e.target.value)} />
