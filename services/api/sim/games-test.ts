@@ -59,8 +59,6 @@ ok("non-numeric alert ID rejected", !alertIdSchema.safeParse("abc").success);
 ok("zero alert ID rejected", !alertIdSchema.safeParse("0").success);
 ok("negative alert ID rejected", !alertIdSchema.safeParse("-5").success);
 
-process.exit(fails ? 1 : 0);
-
 // ---- Multi Hot 5: bar ladder, exact RTP and a simulation of the real engine
 ok("multi hot bar has 1x,2x,3x,4x,5x with weights adding to 100", MULTI_HOT_BAR.map((b) => b.m).join() === "1,2,3,4,5" && MULTI_HOT_BAR.reduce((a, b) => a + b.w, 0) === 100);
 ok("multi hot bar expected value is 1.39", Math.abs(MULTI_HOT_BAR_EV - 1.39) < 1e-9);
@@ -86,3 +84,4 @@ for (const rtp of [80, 85, 90, 95]) {
   ok("multi hot top possible multiplier stays under 2500x", maxMult < 2500);
 }
 
+process.exit(fails ? 1 : 0);
