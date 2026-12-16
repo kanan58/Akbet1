@@ -1,0 +1,106 @@
+/* Modern betting-platform layer. PRESENTATION ONLY: loaded after app/globals.css, uses its theme tokens (dark + light),
+   plain rgba/gradients (no color-mix, so old Android WebViews are fine) and no images or fonts.
+   `html[data-lite="1"]` (Data Saver or a 2G link, set by NetworkMode) switches off blur, shadows and animation. */
+
+:root {
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.22), 0 6px 18px rgba(0, 0, 0, 0.16);
+  --glow-gold: 0 0 0 1px var(--accent-gold), 0 4px 14px rgba(245, 183, 24, 0.24);
+}
+html { -webkit-text-size-adjust: 100%; }
+/* No 300 ms tap delay on any control (matters on slow phones). */
+a, button, .btn, .chip, .tab, input, select, label { touch-action: manipulation; }
+
+/* ---- Bottom navigation: raised bar, pill behind the active icon, gold indicator line ---- */
+.nav {
+  border-top-color: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+}
+.nav a { position: relative; letter-spacing: 0.01em; }
+.nav a .ic {
+  width: 38px;
+  height: 26px;
+  border-radius: 999px;
+  transition: background-color 0.18s ease, transform 0.18s ease;
+}
+.nav a.on .ic { background: var(--accent-gold-soft); transform: translateY(-1px); }
+.nav a.on::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 28%;
+  right: 28%;
+  height: 3px;
+  border-radius: 0 0 4px 4px;
+  background: var(--accent-gold);
+}
+.nav a:active .ic { transform: scale(0.9); }
+
+/* ---- Surfaces ---- */
+.card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0)), var(--bg-surface);
+  box-shadow: var(--shadow-1);
+}
+.hero { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+.hero .big { font-size: 38px; text-shadow: 0 2px 14px rgba(46, 229, 157, 0.25); }
+.hero .grid2 .btn { min-height: 48px; font-size: 15px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28); }
+h3 { letter-spacing: -0.005em; }
+
+/* ---- Buttons: gloss, depth, a bigger main call to action ---- */
+.btn:not(.ghost) {
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px rgba(0, 0, 0, 0.22);
+}
+.btn.block:not(.small):not(.ghost) { min-height: 50px; font-size: 15px; letter-spacing: 0.02em; }
+.input:focus { box-shadow: 0 0 0 3px var(--accent-cyan-soft); }
+
+/* ---- Quick-bet chips and tabs: thumb-friendly, clear selected state ---- */
+.chip { min-height: 46px; font-weight: 800; letter-spacing: 0.01em; border-radius: 12px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.chip.on { box-shadow: var(--glow-gold); }
+.chip.max { box-shadow: 0 0 0 1px var(--accent-emerald); }
+.tab { min-height: 42px; }
+.tab.on { box-shadow: var(--glow-gold); }
+
+/* ---- Status pills: a dot makes won / lost / pending readable at a glance, not by colour alone ---- */
+.badge { padding: 4px 10px; letter-spacing: 0.02em; }
+.badge.won::before, .badge.lost::before, .badge.pending::before, .badge.push::before, .badge.paid::before,
+.badge.approved::before, .badge.rejected::before, .badge.active::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.badge.pending::before { animation: md-pulse 1.4s ease-in-out infinite; }
+@keyframes md-pulse { 50% { opacity: 0.25; } }
+
+/* ---- Skeleton placeholders: instant structure while a slow request is in flight ---- */
+.sk { display: inline-block; position: relative; overflow: hidden; border-radius: 8px; background: var(--bg-elevated); vertical-align: middle; }
+.sk::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.14) 50%, transparent 80%);
+  background-size: 200% 100%;
+  animation: md-sk 1.2s linear infinite;
+}
+.sk-num { width: 150px; height: 38px; margin: 4px 0; }
+@keyframes md-sk { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* ---- Lite mode (Data Saver / 2G) and reduced motion: no blur, shadows or animation ---- */
+:root[data-lite="1"] *, :root[data-lite="1"] *::before, :root[data-lite="1"] *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-lite="1"] body { background: var(--bg-canvas); }
+:root[data-lite="1"] .card, :root[data-lite="1"] .btn, :root[data-lite="1"] .nav, :root[data-lite="1"] .hero { box-shadow: none; }
+:root[data-lite="1"] .card, :root[data-lite="1"] .btn:not(.ghost) { background-image: none; }
+:root[data-lite="1"] .hero { background: #14213f; }
+@media (prefers-reduced-motion: reduce) {
+  .nav a .ic, .btn, .chip, .tab { transition: none; }
+  .sk::after, .badge.pending::before { animation: none; }
+}

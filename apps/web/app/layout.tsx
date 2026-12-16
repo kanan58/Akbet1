@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import "./globals.css";
+import "../src/modern.css";
 import { GuardBanner } from "../src/ui";
 import SiteFooter from "../src/components/SiteFooter";
+import NetworkMode from "../src/components/NetworkMode";
 
 const appName = process.env.NEXT_PUBLIC_APP_NAME || "AKbet";
 // Icons and manifest are small WebP/PNG files in public/ (brand logo), served from our own host.
@@ -29,6 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           process.env.NEXT_PUBLIC_SIMULATION_MODE === "true") && (
           <div className="testbar">TEST MODE · play money only · no real deposits or withdrawals · የሙከራ ሁነታ</div>
         )}
+        <NetworkMode />
         {children}
         <SiteFooter />
         <GuardBanner />
