@@ -9,6 +9,8 @@ import { hiloResume, hiloExpire, tankResume, tankExpire } from "./arcadePlay.js"
 import { pokerOpenView, pokerExpire } from "./pokerPlay.js";
 import { isPokerGame } from "./poker.js";
 import { minesLayout } from "./arcade.js";
+import { cached } from "../cache.js";
+import { shapeLive, shapeRecent } from "./crashLive.js";
 
 // ---------------- instant games: dice, coinflip, wheel, plinko, multi-hot-5 ----------------
 // The stored result of an earlier spin that used the same idempotency key (never charges again).
@@ -164,6 +166,26 @@ export async function crashStart(userId: string, amount: number, idempotencyKey?
     );
     return payload;
   });
+}
+
+/** Read-only live board for the Crash screen: other players' recent rounds (anonymous tags) and the latest crash points. Cached 2 s. */
+export async function crashLive(userId: string) {
+  const q = await cached("crash_live", 2000, async () => {
+    const [rows, recent] = await Promise.all([
+      pool.query(
+        `select user_id, bet, status, multiplier, upper(substr(md5(user_id::text), 1, 4)) as tag
+           from game_rounds
+          where game_id = 'crash' and created_at > now() - interval '3 minutes'
+          order by created_at desc limit 40`),
+      pool.query(
+        `select (result->>'crashPoint')::numeric as crash_point
+           from game_rounds
+          where game_id = 'crash' and status in ('won','lost') and result ? 'crashPoint' and settled_at is not null
+          order by settled_at desc limit 30`),
+    ]);
+    return { rows: rows.rows, recent: recent.rows };
+  });
+  return { players: shapeLive(q.rows, userId), recent: shapeRecent(q.recent), now: Date.now() };
 }
 
 export async function crashStatus(userId: string, roundId: string) {

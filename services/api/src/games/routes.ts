@@ -123,6 +123,7 @@ gamesRouter.post("/crash/start", async (req, res) => {
   const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
   res.json(await G.crashStart(uid(req), b.amount, b.idempotencyKey));
 });
+gamesRouter.get("/crash/live", async (req, res) => res.json(await G.crashLive(uid(req))));
 gamesRouter.post("/crash/status", async (req, res) => res.json(await G.crashStatus(uid(req), roundId.parse(req.body).roundId)));
 gamesRouter.post("/crash/cashout", async (req, res) => res.json(await G.crashCashout(uid(req), roundId.parse(req.body).roundId)));
 
