@@ -7,7 +7,7 @@
     "preview": "npx --yes wrangler@4 pages dev out",
     "typecheck": "tsc --noEmit",
     "test:crash": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/crash-kit.test.ts",
-    "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/auth-errors.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning test/prompt-code.test.ts"
+    "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/auth-errors.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning test/prompt-code.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning test/rps-logic.test.ts"
   },
   "dependencies": {
     "firebase": "^13.5.0",
