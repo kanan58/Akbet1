@@ -1,7 +1,10 @@
 // Checks game break-even push status, HMAC round verification proofs, alert ID validation, and Multi Hot 5 math.
 import { z } from "zod";
 import {
-  MULTI_HOT_LINES,
+  MULTI_HOT_BAR,
+MULTI_HOT_BAR_EV,
+MULTI_HOT_LINES,
+multiHotExpectedReturn,
   MULTI_HOT_SYMBOLS,
   createRoundSeed,
   floor2,
@@ -34,7 +37,10 @@ ok("multiHotTable all symbol payouts positive", MULTI_HOT_SYMBOLS.every((s) => m
 const mhRound = multiHot5(85);
 const flat = mhRound.detail.grid.flat();
 ok("multiHot5 returns 3x3 valid symbol grid", mhRound.detail.grid.length === 3 && flat.length === 9 && flat.every((s) => MULTI_HOT_SYMBOLS.includes(s)));
-ok("multiHot5 hotMultiplier is 1 or 5", mhRound.detail.hotMultiplier === 1 || mhRound.detail.hotMultiplier === 5);
+ok("multiHot5 bar roll is an integer 1..5 and is the applied factor on winning spins",
+  Number.isInteger(mhRound.detail.multiplierRoll) && mhRound.detail.multiplierRoll >= 1 && mhRound.detail.multiplierRoll <= 5 &&
+  mhRound.detail.hotMultiplier === (mhRound.detail.lines.length ? mhRound.detail.multiplierRoll : 1) &&
+  mhRound.detail.multiHot === (mhRound.detail.lines.length > 0 && mhRound.detail.multiplierRoll > 1));
 ok("multiHot5 line wins match MULTI_HOT_LINES and multiplier sum",
   mhRound.detail.lines.every((ln) =>
     ln.lineIndex >= 0 && ln.lineIndex < MULTI_HOT_LINES.length &&
@@ -54,3 +60,29 @@ ok("zero alert ID rejected", !alertIdSchema.safeParse("0").success);
 ok("negative alert ID rejected", !alertIdSchema.safeParse("-5").success);
 
 process.exit(fails ? 1 : 0);
+
+// ---- Multi Hot 5: bar ladder, exact RTP and a simulation of the real engine
+ok("multi hot bar has 1x,2x,3x,4x,5x with weights adding to 100", MULTI_HOT_BAR.map((b) => b.m).join() === "1,2,3,4,5" && MULTI_HOT_BAR.reduce((a, b) => a + b.w, 0) === 100);
+ok("multi hot bar expected value is 1.39", Math.abs(MULTI_HOT_BAR_EV - 1.39) < 1e-9);
+for (const rtp of [80, 85, 90, 95]) {
+  const er = multiHotExpectedReturn(multiHotTable(rtp));
+  ok(`multi hot paytable returns ${rtp}% (never above, within 0.6 points after cent rounding)`, er <= rtp / 100 + 1e-9 && rtp / 100 - er < 0.006);
+}
+{
+  const N = 150000, seen = new Set<number>();
+  let paid = 0, wins = 0, boosted = 0, maxMult = 0;
+  for (let i = 0; i < N; i++) {
+    const r = multiHot5(85);
+    paid += r.multiplier; seen.add(r.detail.multiplierRoll);
+    if (r.multiplier > 0) wins++;
+    if (r.detail.multiHot) boosted++;
+    maxMult = Math.max(maxMult, r.multiplier);
+    if (r.detail.hotMultiplier > 1 && r.detail.lines.length === 0) throw new Error("boost without a win");
+  }
+  const rtp = paid / N;
+  ok(`multi hot simulation (${N} spins) RTP ${(rtp * 100).toFixed(2)}% is near 85%`, Math.abs(rtp - 0.85) < 0.06);
+  ok("multi hot simulation rolled every bar value 1x..5x", [1, 2, 3, 4, 5].every((m) => seen.has(m)));
+  ok("multi hot simulation has wins and boosted wins", wins > N * 0.1 && boosted > 0);
+  ok("multi hot top possible multiplier stays under 2500x", maxMult < 2500);
+}
+
