@@ -61,6 +61,25 @@ for (const g of GAMES) {
     assert.ok(w / h > 1.05 && w / h < 1.35, `aspect ${(w / h).toFixed(2)} is not close to the 6:5 tile`);
   });
 }
+// What the picture SHOWS, not just that a file exists: each game is pinned to the exact file that was checked against that game's own
+// title art (hilo.webp must be the Hi-Lo cards, wheel.webp the Wheel, ...). Replace a logo on purpose => update its pin and bump ART_VERSION.
+const VERIFIED_ART: Record<string, string> = {
+  "multi-hot-5": "e08d6852129f",
+  "dice": "0a265b28db32",
+  "coinflip": "7912fda7da4f",
+  "wheel": "3441ec97a5fc",
+  "plinko": "3171db7357ea",
+  "crash": "4f7738ccdd6d",
+  "mines": "22f910582d68",
+  "limbo": "ee2ed9657eb9",
+  "hilo": "17feebb75e0d",
+  "rps": "8b79fa7a43e0",
+  "keno": "71c0d454960e",
+  "scratch": "c972c8d110a4",
+};
+ok("each game's file is the artwork that was verified for that game (no logo on the wrong card)", () => {
+  for (const [i, g] of GAMES.entries()) assert.equal((hashes[i] as string).slice(0, 12), VERIFIED_ART[g.id], `${g.id}.webp is not the verified ${g.title} artwork`);
+});
 ok("no two games share the same artwork (no copy-paste logo)", () => assert.equal(new Set(hashes).size, 12));
 ok("ART_VERSION matches the art files (change a logo => bump it, so caches refresh)", () => {
   const fp = createHash("sha1").update(hashes.join("")).digest("hex").slice(0, 8);

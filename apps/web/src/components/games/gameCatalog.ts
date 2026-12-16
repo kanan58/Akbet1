@@ -28,7 +28,7 @@ export const ART_GAME_IDS = ["multi-hot-5", "dice", "coinflip", "wheel", "plinko
 
 /** Fingerprint of the 12 art files (first 8 hex of sha1 over each file's sha1, in ART_GAME_IDS order). It is part of every art URL, so a
  *  changed picture is never served from a stale browser or CDN copy of the same file name. The test fails until it matches the files. */
-export const ART_VERSION = "742a0c4d";
+export const ART_VERSION = "1c4fadbd";
 export const artSrc = (id: string): string => `/images/games/${id}.webp?v=${ART_VERSION}`;
 
 export const CATS: Array<"all" | GameCat> = ["all", "crash", "cards", "luck", "instant"];
