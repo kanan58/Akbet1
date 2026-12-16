@@ -133,7 +133,7 @@ export default function CustomerDashboard() {
             </span>
           )}
         </div>
-        <div className="big tabular">{wallet === null ? "..." : fmt(wallet.balance)}</div>
+        <div className="big tabular">{wallet === null ? <span className="sk sk-num" role="status" aria-busy="true" /> : fmt(wallet.balance)}</div>
         <div className="grid2">
           <Link className="btn emerald" href="/wallet?tab=deposit">{t("deposit")}</Link>
           <Link className="btn cyan" href="/wallet?tab=withdraw">{t("withdraw")}</Link>
