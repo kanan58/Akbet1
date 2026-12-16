@@ -1,466 +1,473 @@
-// Crash canvas engine: cyber-space backdrop, graph, rocket, pooled particles, explosion, fireworks.
-// Pure drawing + simulation, no React and no images (everything is drawn with paths and gradients).
-// Logical size is W x H; the caller scales the canvas by the device pixel ratio.
-
-export const W = 360;
-export const H = 240;
-const PL = 36, PR = 12, PT = 16, PB = 26;
-const PW = W - PL - PR, PH = H - PT - PB;
-const MAXP = 260;
-export const MILESTONES = [2, 5, 10, 50, 100] as const;
-
-const FIRE = 0, SMOKE = 1, SPARK = 2, DEBRIS = 3;
-const SPARK_COLORS = ["#ffd24a", "#7df9ff", "#ff6bd6", "#ffffff", "#ff8a3d"];
+// Canvas scene for Crash: midnight-violet space with parallax stars, a rising neon grid, the flight curve, a drawn rocket and
+// pooled particles (fire, smoke, sparks, fireworks, debris). Pure drawing, no game logic: the page tells it where the rocket is.
+// Performance: one fixed-size particle pool (no allocation per frame), background and rocket pre-rendered once per resize,
+// fixed colour palettes (no string building per particle), adaptive quality when frames run long. No images are loaded.
+import { clamp, niceStep } from "./crashKit";
 
 export type Phase = "idle" | "flying" | "crashed" | "cashed";
-export type FxEvent = { type: "milestone"; level: number } | { type: "explode" };
-
-export interface Labels { ready: string; crashed: string; cashed: string }
-
-export interface Fx {
-  phase: Phase;
-  clock: number;
-  phaseAt: number;
-  t: number;
-  mult: number;
-  growth: number;
-  shake: number;
-  flash: number;
-  ring: number;
-  rx: number; ry: number; ang: number;
-  escape: number;
-  ms: number;
-  pop: { text: string; x: number; y: number; age: number }[];
-  px: Float32Array; py: Float32Array; vx: Float32Array; vy: Float32Array;
-  life: Float32Array; max: Float32Array; size: Float32Array;
-  kind: Uint8Array; col: Uint8Array;
-  head: number;
-  stars: Float32Array;
-  low: boolean;
-  reduced: boolean;
-  acc: number;
-  smokeAcc: number;
-  labels: Labels;
-  note: string;
+export type Quality = 0 | 1 | 2;           // 0 = reduced motion / data saver, 1 = medium, 2 = full
+export interface SceneInput { phase: Phase; mult: number; secs: number; growth: number }
+export interface Scene {
+  resize(cssW: number, cssH: number, dpr: number): void;
+  frame(dt: number, input: SceneInput): void;
+  firework(level: number): void;
+  explode(): void;
+  busy(): boolean;
+  setQuality(q: Quality): void;
 }
 
-export interface Layers { bg: HTMLCanvasElement; rocket: HTMLCanvasElement; fire: HTMLCanvasElement; smoke: HTMLCanvasElement }
+const TAU = Math.PI * 2;
+const CAP = 300;                                   // particle pool size
+const FLAME = 1, SMOKE = 2, SPARK = 3, FIRE = 4, DEBRIS = 5;
+const FLAME_C = ["#fff6b8", "#ffe066", "#ffb02e", "#ff7a1a", "#ff4a1a", "#c42413", "#7a1410", "#3b0d0d"];
+const SMOKE_C = ["#e4deff", "#bdb2ff", "#948ad8", "#6a60b0"];
+const SPARK_C = ["#fff4b0", "#ffd35a", "#ffb02e"];
+const FIRE_C = ["#3cffb0", "#4de1ff", "#ff5ad9", "#ffd35a", "#ff6a3d", "#b388ff"];
+const DEBRIS_C = ["#ff9a2e", "#e0501a", "#8a2a12", "#40201a"];
 
-const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+const mulberry = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const mod = (n: number, m: number) => ((n % m) + m) % m;
 
-export function makeFx(low: boolean, reduced: boolean, labels: Labels): Fx {
-  const n = low ? 28 : 54;
-  const stars = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    stars[i * 4] = Math.random() * W;
-    stars[i * 4 + 1] = Math.random() * H;
-    stars[i * 4 + 2] = i % 3;            // parallax layer 0 far .. 2 near
-    stars[i * 4 + 3] = Math.random() * 6.28;
+interface Layer { n: number; sx: Float32Array; sy: Float32Array; ph: Float32Array; size: number; speed: number; color: string }
+function makeLayer(n: number, size: number, speed: number, color: string, seed: number): Layer {
+  const r = mulberry(seed), sx = new Float32Array(n), sy = new Float32Array(n), ph = new Float32Array(n);
+  for (let i = 0; i < n; i++) { sx[i] = r(); sy[i] = r(); ph[i] = r(); }
+  return { n, sx, sy, ph, size, speed, color };
+}
+// distant constellations: normalized points, joined in order
+const CONSTELLATIONS: number[][] = [
+  [0.12, 0.2, 0.2, 0.14, 0.29, 0.22, 0.36, 0.12, 0.44, 0.19],
+  [0.62, 0.34, 0.7, 0.28, 0.78, 0.36, 0.74, 0.46],
+  [0.3, 0.55, 0.38, 0.6, 0.46, 0.52, 0.52, 0.62, 0.6, 0.57],
+];
+
+export function createScene(canvas: HTMLCanvasElement, initialQuality: Quality): Scene | null {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const g: CanvasRenderingContext2D = ctx;
+
+  let q: Quality = initialQuality;
+  let W = 320, H = 224, dpr = 1;
+  let bg: HTMLCanvasElement | null = null;
+  let sprite: HTMLCanvasElement | null = null;
+  let S = 24;                                        // rocket size (css px)
+  let px0 = 40, px1 = 300, py0 = 20, py1 = 190;      // plot rectangle (rocket never touches the canvas edge)
+
+  const layers = [makeLayer(26, 1.2, 0.25, "#b9a8ff", 11), makeLayer(46, 1.2, 0.6, "#dfe8ff", 22), makeLayer(26, 2, 1.3, "#ffffff", 33)];
+
+  // ---- particle pool
+  const kind = new Uint8Array(CAP), col = new Uint8Array(CAP);
+  const life = new Float32Array(CAP), maxLife = new Float32Array(CAP), size = new Float32Array(CAP);
+  const X = new Float32Array(CAP), Y = new Float32Array(CAP), VX = new Float32Array(CAP), VY = new Float32Array(CAP);
+  let head = 0, alive = 0;
+  function spawn(k: number, x: number, y: number, vx: number, vy: number, l: number, sz: number, c = 0) {
+    const i = head;
+    head = (head + 1) % CAP;
+    kind[i] = k; X[i] = x; Y[i] = y; VX[i] = vx; VY[i] = vy; life[i] = l; maxLife[i] = l; size[i] = sz; col[i] = c;
   }
-  return {
-    phase: "idle", clock: 0, phaseAt: 0, t: 0, mult: 1, growth: 0.1, shake: 0, flash: 0, ring: -1,
-    rx: PL + 16, ry: H - PB - 12, ang: -0.7, escape: 0, ms: 0, pop: [],
-    px: new Float32Array(MAXP), py: new Float32Array(MAXP), vx: new Float32Array(MAXP), vy: new Float32Array(MAXP),
-    life: new Float32Array(MAXP), max: new Float32Array(MAXP).fill(1), size: new Float32Array(MAXP),
-    kind: new Uint8Array(MAXP), col: new Uint8Array(MAXP), head: 0, stars, low, reduced, acc: 0, smokeAcc: 0, labels, note: "",
-  };
-}
 
-export function resetFx(fx: Fx) {
-  fx.phase = "idle"; fx.phaseAt = fx.clock; fx.t = 0; fx.mult = 1; fx.shake = 0; fx.flash = 0; fx.ring = -1;
-  fx.escape = 0; fx.ms = 0; fx.pop.length = 0; fx.note = ""; fx.life.fill(0);
-}
+  // ---- state
+  let tAcc = 0, scroll = 0, shake = 0, flash = 0, ring = 0, ringX = 0, ringY = 0;
+  let tMaxS = 10, yMaxS = 2;                         // smoothed view window
+  let rx = 0, ry = 0, rot = 0.7;                     // last drawn rocket position and rotation
+  let exitT = -1, exitX = 0, exitY = 0;              // rocket flying away after a cash-out (>= 0 while active)
+  let lastPhase: Phase = "idle";
+  let perf = 1, ema = 0.016;                         // adaptive quality factor from frame time
+  const acc = { flame: 0, smoke: 0, spark: 0 };
 
-// ---------- particle pool (ring buffer: the oldest particle is recycled, nothing is allocated per frame) ----------
-function emit(fx: Fx, kind: number, x: number, y: number, vx: number, vy: number, life: number, size: number, col = 0) {
-  const i = fx.head;
-  fx.head = (i + 1) % MAXP;
-  fx.px[i] = x; fx.py[i] = y; fx.vx[i] = vx; fx.vy[i] = vy;
-  fx.life[i] = life; fx.max[i] = life; fx.size[i] = size; fx.kind[i] = kind; fx.col[i] = col;
-}
+  const qScale = () => (q === 0 ? 0.25 : q === 1 ? 0.6 : 1) * perf;
 
-function burst(fx: Fx, x: number, y: number, n: number, speed: number, kinds: number[]) {
-  const k = fx.low ? Math.ceil(n * 0.55) : n;
-  for (let i = 0; i < k; i++) {
-    const a = Math.random() * 6.283, s = rnd(speed * 0.25, speed);
-    const kind = kinds[i % kinds.length]!;
-    emit(fx, kind, x, y, Math.cos(a) * s, Math.sin(a) * s, kind === SMOKE ? rnd(0.9, 1.6) : rnd(0.4, 1.0), kind === FIRE ? rnd(6, 11) : kind === SMOKE ? rnd(6, 10) : rnd(1.4, 2.4), (Math.random() * SPARK_COLORS.length) | 0);
+  // ------------------------------------------------------------ pre-rendered pieces (rebuilt on resize)
+  function buildBg() {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(W * dpr); c.height = Math.ceil(H * dpr);
+    const b = c.getContext("2d");
+    if (!b) return;
+    b.scale(dpr, dpr);
+    const lg = b.createLinearGradient(0, 0, 0, H);
+    lg.addColorStop(0, "#07041f"); lg.addColorStop(0.45, "#170b47"); lg.addColorStop(1, "#0b3170");
+    b.fillStyle = lg; b.fillRect(0, 0, W, H);
+    const n1 = b.createRadialGradient(W * 0.82, H * 0.18, 0, W * 0.82, H * 0.18, W * 0.55);
+    n1.addColorStop(0, "rgba(140,80,255,.28)"); n1.addColorStop(1, "rgba(140,80,255,0)");
+    b.fillStyle = n1; b.fillRect(0, 0, W, H);
+    const n2 = b.createRadialGradient(W * 0.1, H * 0.95, 0, W * 0.1, H * 0.95, W * 0.6);
+    n2.addColorStop(0, "rgba(30,140,255,.30)"); n2.addColorStop(1, "rgba(30,140,255,0)");
+    b.fillStyle = n2; b.fillRect(0, 0, W, H);
+    bg = c;
   }
-}
 
-// ---------- axes ----------
-function scales(fx: Fx) {
-  return { xMax: Math.max(10, fx.t * 1.18), yMax: Math.max(3, 1 + (fx.mult - 1) * 1.22) };
-}
-const gx = (t: number, xMax: number) => PL + (t / xMax) * PW;
-const gy = (m: number, yMax: number) => H - PB - ((m - 1) / (yMax - 1)) * PH;
+  function buildSprite() {
+    const w = Math.ceil(2 * S), h = Math.ceil(2.2 * S);
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
+    const r = c.getContext("2d");
+    if (!r) return;
+    r.scale(dpr, dpr);
+    r.translate(w / 2, h / 2 + 0.05 * S);
+    const s = S;
+    const body = () => {
+      r.beginPath();
+      r.moveTo(0, -s);
+      r.bezierCurveTo(0.62 * s, -0.55 * s, 0.46 * s, 0.3 * s, 0.32 * s, 0.62 * s);
+      r.lineTo(-0.32 * s, 0.62 * s);
+      r.bezierCurveTo(-0.46 * s, 0.3 * s, -0.62 * s, -0.55 * s, 0, -s);
+      r.closePath();
+    };
+    const fin = () => {
+      r.beginPath();
+      r.moveTo(-0.28 * s, 0.1 * s);
+      r.quadraticCurveTo(-0.8 * s, 0.34 * s, -0.74 * s, 0.8 * s);
+      r.lineTo(-0.26 * s, 0.52 * s);
+      r.closePath();
+      const fg = r.createLinearGradient(-0.8 * s, 0, -0.2 * s, 0);
+      fg.addColorStop(0, "#9c1a14"); fg.addColorStop(1, "#ff5a3a");
+      r.fillStyle = fg; r.fill();
+      r.lineWidth = 0.04 * s; r.strokeStyle = "rgba(20,8,50,.7)"; r.stroke();
+    };
+    // fins behind the body
+    fin();
+    r.save(); r.scale(-1, 1); fin(); r.restore();
+    // nozzle
+    r.fillStyle = "#2c2350"; r.fillRect(-0.2 * s, 0.58 * s, 0.4 * s, 0.12 * s);
+    // body, shaded left to right for a rounded, 3D look
+    const bgd = r.createLinearGradient(-0.52 * s, 0, 0.52 * s, 0);
+    bgd.addColorStop(0, "#a9b6ea"); bgd.addColorStop(0.38, "#ffffff"); bgd.addColorStop(0.72, "#dbe2ff"); bgd.addColorStop(1, "#747dbb");
+    body(); r.fillStyle = bgd; r.fill();
+    r.save(); body(); r.clip();
+    const nose = r.createLinearGradient(-0.5 * s, 0, 0.5 * s, 0);
+    nose.addColorStop(0, "#c0281b"); nose.addColorStop(0.4, "#ff7a4a"); nose.addColorStop(1, "#a51d16");
+    r.fillStyle = nose; r.fillRect(-s, -1.1 * s, 2 * s, 0.68 * s);
+    const band = r.createLinearGradient(-0.5 * s, 0, 0.5 * s, 0);
+    band.addColorStop(0, "#a51d16"); band.addColorStop(0.4, "#ff6a3d"); band.addColorStop(1, "#8f1913");
+    r.fillStyle = band; r.fillRect(-s, 0.2 * s, 2 * s, 0.1 * s);
+    r.fillStyle = "rgba(255,255,255,.55)"; r.fillRect(-0.3 * s, -0.9 * s, 0.07 * s, 1.5 * s);   // specular streak
+    r.restore();
+    body(); r.lineWidth = 0.05 * s; r.strokeStyle = "rgba(20,8,50,.65)"; r.stroke();
+    // porthole
+    r.beginPath(); r.arc(0, -0.12 * s, 0.2 * s, 0, TAU); r.fillStyle = "#2a3a6b"; r.fill();
+    const pg = r.createRadialGradient(-0.05 * s, -0.19 * s, 0.01 * s, 0, -0.12 * s, 0.16 * s);
+    pg.addColorStop(0, "#c8fcff"); pg.addColorStop(0.5, "#34b0ff"); pg.addColorStop(1, "#0d3f9c");
+    r.beginPath(); r.arc(0, -0.12 * s, 0.15 * s, 0, TAU); r.fillStyle = pg; r.fill();
+    r.beginPath(); r.arc(-0.05 * s, -0.17 * s, 0.045 * s, 0, TAU); r.fillStyle = "rgba(255,255,255,.85)"; r.fill();
+    sprite = c;
+  }
 
-function niceStep(raw: number): number {
-  const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-6))));
-  const f = raw / p;
-  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
-}
+  function resize(cssW: number, cssH: number, ratio: number) {
+    W = Math.max(160, Math.round(cssW)); H = Math.max(120, Math.round(cssH)); dpr = clamp(ratio || 1, 1, 2);
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    S = clamp(W * 0.085, 14, 34);
+    px0 = 34 + S; px1 = W - 12 - S * 0.5; py0 = 12 + S * 0.8; py1 = H - 22 - S * 0.6;
+    buildBg(); buildSprite();
+  }
 
-// ---------- simulation ----------
-export function update(fx: Fx, dtRaw: number, flying: boolean, t: number, mult: number, growth: number): FxEvent[] {
-  const dt = Math.min(0.05, Math.max(0, dtRaw));
-  const ev: FxEvent[] = [];
-  fx.clock += dt;
+  // ------------------------------------------------------------ helpers
+  const mapX = (t: number) => px0 + (t / tMaxS) * (px1 - px0);
+  const mapY = (m: number) => py1 - ((m - 1) / (yMaxS - 1)) * (py1 - py0);
 
-  // (resuming mid-round: milestones already passed do not replay)
-  if (flying && fx.phase === "idle") { fx.phase = "flying"; fx.phaseAt = fx.clock; fx.ms = MILESTONES.filter((m) => mult >= m).length; }
-  if (fx.phase === "flying" && flying) {
-    fx.t = t; fx.mult = mult; fx.growth = growth;
-    while (fx.ms < MILESTONES.length && mult >= MILESTONES[fx.ms]!) {
-      const lv = MILESTONES[fx.ms]!;
-      fx.ms++;
-      burst(fx, fx.rx, fx.ry, 34, 120, [SPARK, SPARK, FIRE]);
-      fx.pop.push({ text: lv + "x", x: fx.rx, y: fx.ry - 14, age: 0 });
-      if (fx.pop.length > 3) fx.pop.shift();
-      ev.push({ type: "milestone", level: lv });
+  function emitFlame(tx: number, ty: number, dx: number, dy: number, power: number, dt: number) {
+    const k = qScale();
+    acc.flame += 85 * power * k * dt; acc.smoke += 22 * power * k * dt; acc.spark += 16 * power * k * dt;
+    while (acc.flame >= 1) {
+      acc.flame -= 1;
+      const sp = 150 + Math.random() * 110, spread = (Math.random() - 0.5) * 70;
+      spawn(FLAME, tx + (Math.random() - 0.5) * S * 0.2, ty, -dx * sp - dy * spread, -dy * sp + dx * spread, 0.22 + Math.random() * 0.22, S * (0.15 + Math.random() * 0.12), 0);
+    }
+    while (acc.smoke >= 1) {
+      acc.smoke -= 1;
+      spawn(SMOKE, tx - dx * S * 0.3, ty - dy * S * 0.3, -dx * 36 + (Math.random() - 0.5) * 26, -dy * 36 + (Math.random() - 0.5) * 26, 0.9 + Math.random() * 0.6, S * (0.1 + Math.random() * 0.1), 0);
+    }
+    while (acc.spark >= 1) {
+      acc.spark -= 1;
+      const sp = 70 + Math.random() * 130, a = (Math.random() - 0.5) * 1.2;
+      const bx = -dx * Math.cos(a) + dy * Math.sin(a), by = -dy * Math.cos(a) - dx * Math.sin(a);
+      spawn(SPARK, tx, ty, bx * sp, by * sp, 0.45 + Math.random() * 0.45, 1.1 + Math.random() * 1.3, (Math.random() * 3) | 0);
     }
   }
 
-  // rocket position follows the end of the curve
-  const { xMax, yMax } = scales(fx);
-  const tx = gx(fx.t, xMax), ty = gy(fx.mult, yMax);
-  const dxdt = PW / xMax, dydt = -(PH / (yMax - 1)) * fx.growth * fx.mult;
-  const target = fx.phase === "idle" ? -0.62 : Math.max(-1.3, Math.min(-0.25, Math.atan2(dydt, dxdt)));
-  fx.ang += (target - fx.ang) * Math.min(1, dt * 6);
-  const dirx = Math.cos(fx.ang), diry = Math.sin(fx.ang);
-  if (fx.phase === "cashed") {
-    fx.escape += dt;
-    fx.rx = tx + dirx * fx.escape * 260;
-    fx.ry = ty + diry * fx.escape * 260;
-  } else {
-    fx.rx = fx.phase === "idle" ? PL + 16 : tx;
-    fx.ry = fx.phase === "idle" ? H - PB - 12 : ty;
-  }
-
-  // engine exhaust
-  const alive = fx.phase === "flying" || fx.phase === "idle" || (fx.phase === "cashed" && fx.escape < 1.1);
-  if (alive) {
-    const power = fx.phase === "idle" ? 0.35 : 1;
-    const rate = (fx.low ? 38 : 70) * power;
-    fx.acc += rate * dt;
-    const tailx = fx.rx - dirx * 13, taily = fx.ry - diry * 13;
-    while (fx.acc >= 1) {
-      fx.acc -= 1;
-      const sp = rnd(70, 130) * power;
-      emit(fx, FIRE, tailx + rnd(-1.5, 1.5), taily + rnd(-1.5, 1.5), -dirx * sp + rnd(-18, 18), -diry * sp + rnd(-18, 18), rnd(0.3, 0.55), rnd(5, 8));
+  function firework(level: number) {
+    const n = Math.round((16 + level * 9) * Math.min(1, qScale() + 0.25));
+    const cx = clamp(rx, 30, W - 30), cy = clamp(ry, 30, H - 40);
+    const base = (Math.random() * FIRE_C.length) | 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + Math.random() * 0.2, sp = 70 + Math.random() * (90 + level * 25);
+      spawn(FIRE, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, 0.7 + Math.random() * 0.6, 1.6 + Math.random() * 1.6, (base + i) % FIRE_C.length);
     }
-    fx.smokeAcc += (fx.low ? 12 : 26) * power * dt;
-    while (fx.smokeAcc >= 1) {
-      fx.smokeAcc -= 1;
-      emit(fx, SMOKE, tailx - dirx * 4, taily - diry * 4, -dirx * rnd(18, 36) + rnd(-10, 10), -diry * rnd(18, 36) + rnd(-10, 10) - 6, rnd(0.8, 1.4), rnd(4, 6));
-    }
-    if (!fx.low && Math.random() < dt * 14 * power) {
-      emit(fx, SPARK, tailx, taily, -dirx * rnd(40, 110) + rnd(-30, 30), -diry * rnd(40, 110) + rnd(-30, 30), rnd(0.5, 0.9), 1.6, 0);
-    }
+    for (let i = 0; i < 8; i++) spawn(SPARK, cx, cy, (Math.random() - 0.5) * 60, -30 - Math.random() * 60, 0.8, 1.8, 0);
   }
 
-  // particles
-  for (let i = 0; i < MAXP; i++) {
-    if (fx.life[i]! <= 0) continue;
-    fx.life[i]! -= dt;
-    fx.px[i]! += fx.vx[i]! * dt;
-    fx.py[i]! += fx.vy[i]! * dt;
-    const k = fx.kind[i]!;
-    if (k === SPARK || k === DEBRIS) fx.vy[i]! += 110 * dt;
-    else if (k === SMOKE) { fx.vx[i]! *= 1 - dt * 0.9; fx.vy[i]! *= 1 - dt * 0.9; }
-  }
-  for (const p of fx.pop) { p.age += dt; p.y -= 14 * dt; }
-  fx.pop = fx.pop.filter((p) => p.age < 1.2);
-  fx.shake = Math.max(0, fx.shake - dt * 2.4);
-  fx.flash = Math.max(0, fx.flash - dt * 3.2);
-  if (fx.ring >= 0) { fx.ring += dt; if (fx.ring > 0.8) fx.ring = -1; }
-  return ev;
-}
-
-/** The server settled the round as crashed at `cp`. */
-export function crashAt(fx: Fx, cp: number, growth: number) {
-  if (fx.phase === "crashed") return;
-  fx.growth = growth || fx.growth;
-  fx.mult = Math.max(1, cp);
-  fx.t = Math.log(fx.mult) / fx.growth;
-  fx.phase = "crashed"; fx.phaseAt = fx.clock;
-  const { xMax, yMax } = scales(fx);
-  fx.rx = gx(fx.t, xMax); fx.ry = gy(fx.mult, yMax);
-  burst(fx, fx.rx, fx.ry, 62, 230, [FIRE, FIRE, SPARK, DEBRIS]);
-  burst(fx, fx.rx, fx.ry, 18, 60, [SMOKE]);
-  fx.shake = fx.reduced ? 0 : 1; fx.flash = 1; fx.ring = 0;
-}
-
-/** The player cashed out at `mult`: the rocket flies off, the round is over for them. */
-export function cashedAt(fx: Fx, mult: number, growth: number, note: string) {
-  if (fx.phase === "cashed" || fx.phase === "crashed") return;
-  fx.growth = growth || fx.growth;
-  fx.mult = Math.max(1, mult);
-  fx.t = Math.log(fx.mult) / fx.growth;
-  fx.phase = "cashed"; fx.phaseAt = fx.clock; fx.escape = 0; fx.note = note;
-  burst(fx, fx.rx, fx.ry, 40, 140, [SPARK, SPARK, SPARK, FIRE]);
-}
-
-// ---------- sprites ----------
-function layer(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
-  return [c, c.getContext("2d")!];
-}
-
-function softSprite(stops: [number, string][]): HTMLCanvasElement {
-  const [c, g] = layer(32, 32);
-  const r = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-  for (const [o, col] of stops) r.addColorStop(o, col);
-  g.fillStyle = r; g.fillRect(0, 0, 32, 32);
-  return c;
-}
-
-function makeRocket(sc: number): HTMLCanvasElement {
-  const [c, g] = layer(60 * sc, 36 * sc);
-  g.scale(sc, sc); g.translate(2, 2);
-  // fins (back, red)
-  g.fillStyle = "#c8281e";
-  g.beginPath(); g.moveTo(10, 16); g.lineTo(2, 2); g.lineTo(22, 10); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(10, 16); g.lineTo(2, 30); g.lineTo(22, 22); g.closePath(); g.fill();
-  g.fillStyle = "#ff5a3c";
-  g.beginPath(); g.moveTo(10, 16); g.lineTo(4, 5); g.lineTo(16, 11); g.closePath(); g.fill();
-  // body
-  const body = g.createLinearGradient(0, 4, 0, 28);
-  body.addColorStop(0, "#ffffff"); body.addColorStop(0.5, "#dfe6f5"); body.addColorStop(1, "#8d9ac2");
-  g.fillStyle = body;
-  g.beginPath(); g.moveTo(8, 16); g.bezierCurveTo(8, 6, 30, 3, 54, 16); g.bezierCurveTo(30, 29, 8, 26, 8, 16); g.fill();
-  // nose cone
-  const nose = g.createLinearGradient(0, 8, 0, 24);
-  nose.addColorStop(0, "#ff6a4a"); nose.addColorStop(1, "#b3191a");
-  g.fillStyle = nose;
-  g.beginPath(); g.moveTo(54, 16); g.bezierCurveTo(48, 9, 42, 7.6, 38, 7.6); g.lineTo(38, 24.4); g.bezierCurveTo(42, 24.4, 48, 23, 54, 16); g.fill();
-  // belly shade + highlight
-  g.fillStyle = "rgba(30,40,90,.25)";
-  g.beginPath(); g.moveTo(10, 19); g.bezierCurveTo(24, 26, 40, 25, 50, 18.5); g.bezierCurveTo(38, 27.5, 18, 28, 10, 19); g.fill();
-  g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 1.6; g.lineCap = "round";
-  g.beginPath(); g.moveTo(14, 11); g.bezierCurveTo(24, 7, 34, 7.5, 42, 10); g.stroke();
-  // window
-  g.fillStyle = "#ffcf4a"; g.beginPath(); g.arc(28, 15.5, 6, 0, 6.283); g.fill();
-  const win = g.createRadialGradient(26.5, 13.5, 0.5, 28, 15.5, 5);
-  win.addColorStop(0, "#9ff3ff"); win.addColorStop(1, "#1a55c8");
-  g.fillStyle = win; g.beginPath(); g.arc(28, 15.5, 4.6, 0, 6.283); g.fill();
-  g.fillStyle = "rgba(255,255,255,.9)"; g.beginPath(); g.arc(26.4, 13.6, 1.3, 0, 6.283); g.fill();
-  // engine nozzle
-  g.fillStyle = "#4a3f6b"; g.fillRect(5, 11.5, 4, 9);
-  return c;
-}
-
-function makeBackground(sc: number): HTMLCanvasElement {
-  const [c, g] = layer(W * sc, H * sc);
-  g.scale(sc, sc);
-  const sky = g.createLinearGradient(0, 0, 0, H);
-  sky.addColorStop(0, "#07031f"); sky.addColorStop(0.55, "#1a0f5c"); sky.addColorStop(1, "#0c3a86");
-  g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  const glow = g.createRadialGradient(W * 0.8, H * 0.95, 4, W * 0.8, H * 0.95, W * 0.7);
-  glow.addColorStop(0, "rgba(80,190,255,.40)"); glow.addColorStop(1, "rgba(80,190,255,0)");
-  g.fillStyle = glow; g.fillRect(0, 0, W, H);
-  const nebula = g.createRadialGradient(W * 0.2, H * 0.3, 2, W * 0.2, H * 0.3, W * 0.45);
-  nebula.addColorStop(0, "rgba(190,80,255,.22)"); nebula.addColorStop(1, "rgba(190,80,255,0)");
-  g.fillStyle = nebula; g.fillRect(0, 0, W, H);
-  // constellations
-  const groups = [[[40, 36], [62, 52], [88, 44], [104, 66]], [[250, 30], [272, 46], [300, 38], [318, 58], [296, 74]], [[170, 22], [190, 34], [212, 24]]];
-  g.strokeStyle = "rgba(160,200,255,.22)"; g.lineWidth = 0.7; g.fillStyle = "rgba(220,235,255,.8)";
-  for (const grp of groups) {
-    g.beginPath(); grp.forEach(([x, y], i) => (i ? g.lineTo(x!, y!) : g.moveTo(x!, y!))); g.stroke();
-    for (const [x, y] of grp) { g.beginPath(); g.arc(x!, y!, 1.3, 0, 6.283); g.fill(); }
-  }
-  return c;
-}
-
-export function makeLayers(sc: number): Layers {
-  return {
-    bg: makeBackground(sc),
-    rocket: makeRocket(sc),
-    fire: softSprite([[0, "rgba(255,250,210,1)"], [0.25, "rgba(255,190,60,.95)"], [0.6, "rgba(255,80,20,.55)"], [1, "rgba(255,40,0,0)"]]),
-    smoke: softSprite([[0, "rgba(210,205,235,.55)"], [0.6, "rgba(140,130,190,.25)"], [1, "rgba(100,90,160,0)"]]),
-  };
-}
-
-// ---------- drawing ----------
-const multColor = (m: number) => (m < 2 ? "#39ff88" : m < 10 ? "#ffd24a" : "#ff4d2e");
-
-export function render(ctx: CanvasRenderingContext2D, fx: Fx, L: Layers, sc: number) {
-  ctx.setTransform(sc, 0, 0, sc, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-  ctx.save();
-  if (fx.shake > 0) ctx.translate((Math.random() - 0.5) * fx.shake * 7, (Math.random() - 0.5) * fx.shake * 7);
-  ctx.drawImage(L.bg, 0, 0, W, H);
-
-  // parallax stars drift down-left: the rocket climbs up-right
-  const speed = fx.phase === "flying" ? 1 : 0.15;
-  const n = fx.stars.length / 4;
-  for (let i = 0; i < n; i++) {
-    const layerIx = fx.stars[i * 4 + 2]!;
-    const v = (6 + layerIx * 10) * speed * 0.016;
-    let x = fx.stars[i * 4]! - v * 1.2, y = fx.stars[i * 4 + 1]! + v * 0.7;
-    if (x < 0) x += W; if (y > H) y -= H;
-    fx.stars[i * 4] = x; fx.stars[i * 4 + 1] = y;
-    const tw = 0.55 + 0.45 * Math.sin(fx.clock * (1.5 + layerIx) + fx.stars[i * 4 + 3]!);
-    ctx.globalAlpha = (0.35 + layerIx * 0.25) * tw;
-    ctx.fillStyle = "#fff";
-    const r = 0.6 + layerIx * 0.45;
-    ctx.fillRect(x, y, r, r);
-  }
-  ctx.globalAlpha = 1;
-  if (!fx.low) drawDrifters(ctx, fx);
-
-  // grid + labels
-  const { xMax, yMax } = scales(fx);
-  ctx.lineWidth = 0.6; ctx.font = "8px system-ui, sans-serif"; ctx.fillStyle = "rgba(170,215,255,.7)";
-  const sm = niceStep((yMax - 1) / 4);
-  ctx.strokeStyle = "rgba(90,200,255,.18)";
-  ctx.beginPath();
-  for (let m = 1 + sm; m < yMax; m += sm) { const y = gy(m, yMax); ctx.moveTo(PL, y); ctx.lineTo(W - PR, y); }
-  const st = niceStep(xMax / 5);
-  for (let s = st; s < xMax; s += st) { const x = gx(s, xMax); ctx.moveTo(x, PT); ctx.lineTo(x, H - PB); }
-  ctx.stroke();
-  ctx.textAlign = "right";
-  for (let m = 1 + sm; m < yMax; m += sm) ctx.fillText((Math.round(m * 100) / 100) + "x", PL - 4, gy(m, yMax) + 3);
-  ctx.textAlign = "center";
-  for (let s = st; s < xMax; s += st) ctx.fillText(Math.round(s) + "s", gx(s, xMax), H - PB + 11);
-  ctx.strokeStyle = "rgba(125,249,255,.55)"; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(PL, PT); ctx.lineTo(PL, H - PB); ctx.lineTo(W - PR, H - PB); ctx.stroke();
-
-  // flight curve: soft wide glow under a bright core, cyan at the start to gold at the rocket
-  if (fx.phase !== "idle" && fx.t > 0.02) {
-    const steps = 44;
-    const x1 = gx(fx.t, xMax), y1 = gy(fx.mult, yMax);
-    const grad = ctx.createLinearGradient(PL, H - PB, x1, y1);
-    grad.addColorStop(0, "#19c9ff"); grad.addColorStop(0.65, "#7df9ff"); grad.addColorStop(1, "#ffd24a");
-    ctx.lineCap = "round"; ctx.lineJoin = "round";
-    for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      for (let i = 0; i <= steps; i++) {
-        const t = (fx.t * i) / steps;
-        const x = gx(t, xMax), y = gy(Math.exp(fx.growth * t), yMax);
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  function explode() {
+    const k = Math.min(1, qScale() + 0.3), cx = clamp(rx, 10, W - 10), cy = clamp(ry, 10, H - 10);
+    const burst = (kd: number, n: number, v0: number, v1: number, l0: number, l1: number, s0: number, s1: number, nc: number) => {
+      for (let i = 0; i < Math.round(n * k); i++) {
+        const a = Math.random() * TAU, sp = v0 + Math.random() * (v1 - v0);
+        spawn(kd, cx, cy, Math.cos(a) * sp, Math.sin(a) * sp, l0 + Math.random() * (l1 - l0), s0 + Math.random() * (s1 - s0), (Math.random() * nc) | 0);
       }
-      ctx.strokeStyle = grad;
-      ctx.globalAlpha = pass ? 1 : 0.22;
-      ctx.lineWidth = pass ? 2.4 : 8;
-      ctx.stroke();
+    };
+    burst(FLAME, 54, 60, 270, 0.4, 0.9, S * 0.2, S * 0.45, 1);
+    burst(SPARK, 44, 110, 380, 0.5, 1.1, 1.4, 2.8, 3);
+    burst(DEBRIS, 34, 80, 260, 0.8, 1.5, 2, 4.6, 4);
+    burst(SMOKE, 26, 10, 80, 1.2, 2.1, S * 0.2, S * 0.38, 1);
+    shake = q === 0 ? 0 : 9; flash = q === 0 ? 0.15 : 0.4; ring = 0.0001; ringX = cx; ringY = cy;
+  }
+
+  // ------------------------------------------------------------ drawing
+  function drawStars(rate: number) {
+    scroll += rate;
+    const vis = q === 2 ? 1 : q === 1 ? 0.65 : 0.4;
+    for (const L of layers) {
+      g.fillStyle = L.color;
+      const n = Math.ceil(L.n * vis);
+      for (let i = 0; i < n; i++) {
+        const x = mod(L.sx[i] * W - scroll * L.speed, W), y = mod(L.sy[i] * H + scroll * L.speed * 0.7, H);
+        g.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(tAcc * (0.8 + L.ph[i] * 2.2) + L.ph[i] * 6.28));
+        g.fillRect(x, y, L.size, L.size);
+      }
     }
-    ctx.globalAlpha = 1;
+    g.globalAlpha = 1;
+    if (q === 0) return;
+    g.strokeStyle = "rgba(150,180,255,.22)"; g.fillStyle = "rgba(190,210,255,.6)"; g.lineWidth = 1;
+    CONSTELLATIONS.forEach((pts, ci) => {
+      const ox = mod(ci * 117 - scroll * 0.12, W + 160) - 80;
+      g.beginPath();
+      for (let i = 0; i < pts.length; i += 2) {
+        const x = ox + pts[i] * W * 0.5, y = pts[i + 1] * H;
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.stroke();
+      for (let i = 0; i < pts.length; i += 2) g.fillRect(ox + pts[i] * W * 0.5 - 1, pts[i + 1] * H - 1, 2.4, 2.4);
+    });
   }
 
-  // smoke below the rocket, then rocket, then additive fire / sparks on top
-  for (let i = 0; i < MAXP; i++) {
-    if (fx.life[i]! <= 0 || fx.kind[i] !== SMOKE) continue;
-    const f = fx.life[i]! / fx.max[i]!;
-    const s = fx.size[i]! * (1.6 - f * 0.9);
-    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.8;
-    ctx.drawImage(L.smoke, fx.px[i]! - s, fx.py[i]! - s, s * 2, s * 2);
+  function drawDrifters() {
+    if (q < 2) return;
+    const a = mod(tAcc * 0.018, 1.5);
+    // tiny astronaut drifting left
+    g.save();
+    g.translate(W * (1.15 - a), H * 0.3 + Math.sin(tAcc * 0.7) * 9);
+    g.rotate(Math.sin(tAcc * 0.4) * 0.5);
+    const u = Math.max(5, W * 0.022);
+    g.globalAlpha = 0.9;
+    g.fillStyle = "#e8ecff"; g.beginPath(); g.ellipse(0, u * 0.9, u * 0.62, u * 0.8, 0, 0, TAU); g.fill();      // body
+    g.fillRect(-u * 1.05, u * 0.5, u * 0.5, u * 0.3); g.fillRect(u * 0.55, u * 0.7, u * 0.5, u * 0.3);       // arms
+    g.fillRect(-u * 0.5, u * 1.5, u * 0.35, u * 0.7); g.fillRect(u * 0.15, u * 1.5, u * 0.35, u * 0.7);      // legs
+    g.beginPath(); g.arc(0, 0, u * 0.62, 0, TAU); g.fillStyle = "#ffffff"; g.fill();                          // helmet
+    g.beginPath(); g.ellipse(u * 0.06, 0, u * 0.4, u * 0.3, 0, 0, TAU); g.fillStyle = "#2f7dff"; g.fill();   // visor
+    g.restore();
+    // satellite drifting right
+    g.save();
+    g.translate(W * (-0.1 + mod(tAcc * 0.011 + 0.4, 1.3)), H * 0.14 + Math.sin(tAcc * 0.5) * 5);
+    g.rotate(0.4);
+    const v = Math.max(4, W * 0.016);
+    g.globalAlpha = 0.85;
+    g.fillStyle = "#9fb1ff"; g.fillRect(-v * 0.6, -v * 0.6, v * 1.2, v * 1.2);
+    g.fillStyle = "#3a6bff"; g.fillRect(-v * 2.6, -v * 0.4, v * 1.8, v * 0.8); g.fillRect(v * 0.8, -v * 0.4, v * 1.8, v * 0.8);
+    g.fillStyle = "#ff5ad9"; g.fillRect(-v * 0.15, -v * 1.2, v * 0.3, v * 0.6);
+    g.restore();
+    g.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
 
-  if (fx.phase !== "crashed") {
-    ctx.save();
-    ctx.translate(fx.rx, fx.ry); ctx.rotate(fx.ang);
-    if (fx.phase === "cashed") ctx.globalAlpha = Math.max(0, 1 - fx.escape * 0.8);
-    if (fx.phase === "flying" || fx.phase === "cashed") { // live flame core flickers over the particles
-      const fl = 11 + Math.random() * 6;
-      const fg = ctx.createLinearGradient(-8, 0, -8 - fl, 0);
-      fg.addColorStop(0, "rgba(255,240,170,.95)"); fg.addColorStop(0.5, "rgba(255,130,30,.8)"); fg.addColorStop(1, "rgba(255,40,0,0)");
-      ctx.fillStyle = fg;
-      ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(-8 - fl, 0); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill();
+  function drawGrid(secs: number, mult: number) {
+    g.font = "10px ui-monospace, Menlo, Consolas, monospace";
+    g.textBaseline = "middle";
+    const tStep = niceStep(tMaxS, 5), yStep = niceStep(yMaxS - 1, 4);
+    g.lineWidth = 1;
+    g.strokeStyle = "rgba(90,200,255,.13)";
+    g.fillStyle = "rgba(170,200,255,.55)";
+    g.textAlign = "center";
+    g.beginPath();
+    for (let t = tStep; t <= tMaxS + 1e-6; t += tStep) {
+      const x = Math.round(mapX(t)) + 0.5;
+      g.moveTo(x, py0 - S * 0.5); g.lineTo(x, py1);
     }
-    ctx.drawImage(L.rocket, -28, -16, 60, 36);
-    ctx.restore();
-  }
-
-  ctx.globalCompositeOperation = "lighter";
-  let lastCol = -1;
-  for (let i = 0; i < MAXP; i++) {
-    if (fx.life[i]! <= 0) continue;
-    const k = fx.kind[i]!;
-    if (k === SMOKE) continue;
-    const f = fx.life[i]! / fx.max[i]!;
-    if (k === FIRE) {
-      const s = fx.size[i]! * (0.35 + f * 0.75);
-      ctx.globalAlpha = Math.min(1, f * 1.6);
-      ctx.drawImage(L.fire, fx.px[i]! - s, fx.py[i]! - s, s * 2, s * 2);
-    } else {
-      const c = fx.col[i]!;
-      if (c !== lastCol) { ctx.fillStyle = SPARK_COLORS[c % SPARK_COLORS.length]!; lastCol = c; }
-      ctx.globalAlpha = Math.min(1, f * 1.8);
-      const s = fx.size[i]! * (0.5 + f * 0.6);
-      ctx.fillRect(fx.px[i]! - s / 2, fx.py[i]! - s / 2, s, s);
+    g.stroke();
+    for (let t = tStep; t <= tMaxS + 1e-6; t += tStep) g.fillText(t + "s", mapX(t), H - 9);
+    g.textAlign = "right";
+    g.beginPath();
+    for (let m = Math.ceil((1 + 1e-6) / yStep) * yStep; m <= yMaxS + 1e-6; m += yStep) {
+      if (m <= 1 + 1e-6) continue;
+      const y = Math.round(mapY(m)) + 0.5;
+      g.moveTo(px0 - S * 0.5, y); g.lineTo(W - 8, y);
+    }
+    g.stroke();
+    for (let m = Math.ceil((1 + 1e-6) / yStep) * yStep; m <= yMaxS + 1e-6; m += yStep) {
+      if (m <= 1 + 1e-6) continue;
+      g.fillText((m >= 10 ? m.toFixed(0) : m % 1 ? m.toFixed(1) : String(m)) + "x", px0 - S * 0.5 - 4, mapY(m));
+    }
+    // axes
+    g.strokeStyle = "rgba(80,230,255,.55)"; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(px0 - S * 0.5, mapY(1)); g.lineTo(W - 8, mapY(1)); g.moveTo(mapX(0), py0 - S * 0.5); g.lineTo(mapX(0), mapY(1) + 4); g.stroke();
+    g.fillText("1x", px0 - S * 0.5 - 4, mapY(1));
+    // neon flight guides from the rocket to both axes
+    if (secs > 0.05) {
+      g.setLineDash([4, 6]); g.strokeStyle = "rgba(80,240,255,.35)"; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(mapX(secs), mapY(mult)); g.lineTo(mapX(secs), mapY(1)); g.moveTo(mapX(secs), mapY(mult)); g.lineTo(mapX(0), mapY(mult)); g.stroke();
+      g.setLineDash([]);
     }
   }
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = "source-over";
 
-  if (fx.ring >= 0) { // explosion shock wave
-    const r = fx.ring * 150, a = 1 - fx.ring / 0.8;
-    ctx.strokeStyle = `rgba(255,170,70,${a.toFixed(2)})`; ctx.lineWidth = 3 * a + 0.5;
-    ctx.beginPath(); ctx.arc(fx.rx, fx.ry, r, 0, 6.283); ctx.stroke();
+  function drawCurve(secs: number, growth: number, bad: boolean) {
+    if (secs <= 0.02) return;
+    const N = 44;
+    const trace = () => {
+      g.beginPath();
+      for (let i = 0; i <= N; i++) {
+        const t = (secs * i) / N, x = mapX(t), y = mapY(Math.exp(growth * t));
+        if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+    };
+    const x0 = mapX(0), x1 = Math.max(x0 + 1, mapX(secs));
+    // glow underneath
+    trace(); g.lineTo(x1, mapY(1)); g.lineTo(x0, mapY(1)); g.closePath();
+    const fg = g.createLinearGradient(0, py0, 0, py1);
+    fg.addColorStop(0, bad ? "rgba(255,80,60,.22)" : "rgba(60,230,255,.22)"); fg.addColorStop(1, "rgba(60,230,255,0)");
+    g.fillStyle = fg; g.fill();
+    const lg = g.createLinearGradient(x0, 0, x1, 0);
+    if (bad) { lg.addColorStop(0, "#ff9a3a"); lg.addColorStop(1, "#ff2a2a"); }
+    else { lg.addColorStop(0, "#27f2ff"); lg.addColorStop(0.6, "#66ffcf"); lg.addColorStop(1, "#ffd35a"); }
+    g.lineCap = "round"; g.lineJoin = "round";
+    trace(); g.strokeStyle = bad ? "rgba(255,90,40,.16)" : "rgba(60,230,255,.16)"; g.lineWidth = 10; g.stroke();   // glow = wide faint stroke (no shadowBlur: slow on phones)
+    trace(); g.strokeStyle = lg; g.lineWidth = 3; g.stroke();
   }
 
-  ctx.font = "800 15px system-ui, sans-serif"; ctx.textAlign = "center";
-  for (const p of fx.pop) {
-    ctx.globalAlpha = Math.max(0, 1 - p.age / 1.2);
-    ctx.fillStyle = "#ffd24a"; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = 3;
-    ctx.strokeText(p.text, p.x, p.y); ctx.fillText(p.text, p.x, p.y);
+  function drawParticles(pass: 1 | 2) {
+    let style = "";
+    g.globalCompositeOperation = "source-over";
+    for (let i = 0; i < CAP; i++) {
+      const l = life[i];
+      if (l <= 0) continue;
+      const k = kind[i];
+      const inPass = pass === 1 ? k === SMOKE || k === FLAME : k === SPARK || k === FIRE || k === DEBRIS;
+      if (!inPass) continue;
+      const r = 1 - l / maxLife[i];
+      let c: string, a: number;
+      if (k === FLAME) { c = FLAME_C[Math.min(7, (r * 8) | 0)]; a = 0.9 * (1 - r * r); }
+      else if (k === SMOKE) { c = SMOKE_C[Math.min(3, (r * 4) | 0)]; a = 0.32 * (1 - r); }
+      else if (k === SPARK) { c = SPARK_C[col[i] % 3]; a = 1 - r; }
+      else if (k === FIRE) { c = FIRE_C[col[i] % FIRE_C.length]; a = 1 - r * r; }
+      else { c = DEBRIS_C[Math.min(3, (r * 4) | 0)]; a = 1 - r * 0.8; }
+      if (c !== style) { g.fillStyle = c; style = c; }
+      g.globalCompositeOperation = k === SMOKE || k === DEBRIS ? "source-over" : "lighter";
+      g.globalAlpha = a;
+      const s = size[i] * (k === SMOKE ? 1 + r * 1.8 : 1);
+      if (s < 2.2) g.fillRect(X[i] - s, Y[i] - s, s * 2, s * 2);
+      else { g.beginPath(); g.arc(X[i], Y[i], s, 0, TAU); g.fill(); }
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = "source-over";
   }
-  ctx.globalAlpha = 1;
 
-  drawMultiplier(ctx, fx);
-  if (fx.flash > 0) { ctx.fillStyle = `rgba(255,190,110,${(fx.flash * 0.45).toFixed(2)})`; ctx.fillRect(0, 0, W, H); }
-  ctx.restore();
-}
-
-function drawDrifters(ctx: CanvasRenderingContext2D, fx: Fx) {
-  // tiny neon astronaut and a satellite, drifting slowly in the background
-  const ax = 58 + Math.sin(fx.clock * 0.3) * 10, ay = 92 + Math.cos(fx.clock * 0.4) * 7;
-  ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.sin(fx.clock * 0.5) * 0.35);
-  ctx.globalAlpha = 0.85; ctx.strokeStyle = "#7df9ff"; ctx.fillStyle = "rgba(10,20,60,.85)"; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.arc(0, -6, 4.2, 0, 6.283); ctx.fill(); ctx.stroke();       // helmet
-  ctx.beginPath(); ctx.rect(-3.6, -1.6, 7.2, 8); ctx.fill(); ctx.stroke();         // body
-  ctx.beginPath(); ctx.moveTo(-3.6, 0); ctx.lineTo(-7, 4); ctx.moveTo(3.6, 0); ctx.lineTo(7, -2); // arms
-  ctx.moveTo(-1.8, 6.4); ctx.lineTo(-3, 11); ctx.moveTo(1.8, 6.4); ctx.lineTo(3.6, 10.5); ctx.stroke(); // legs
-  ctx.fillStyle = "#7df9ff"; ctx.fillRect(-2, -7, 4, 2.2);                          // visor
-  ctx.restore();
-  const sx = W - 60 + Math.cos(fx.clock * 0.25) * 12, sy = 46 + Math.sin(fx.clock * 0.35) * 5;
-  ctx.save(); ctx.translate(sx, sy); ctx.rotate(0.5 + Math.sin(fx.clock * 0.3) * 0.15);
-  ctx.globalAlpha = 0.8; ctx.fillStyle = "#1c3d8f"; ctx.strokeStyle = "#ffd24a"; ctx.lineWidth = 0.9;
-  ctx.fillRect(-12, -2.6, 8, 5.2); ctx.strokeRect(-12, -2.6, 8, 5.2);
-  ctx.fillRect(4, -2.6, 8, 5.2); ctx.strokeRect(4, -2.6, 8, 5.2);
-  ctx.fillStyle = "#cfd8ee"; ctx.fillRect(-3, -3.4, 6, 6.8);
-  ctx.restore();
-  ctx.globalAlpha = 1;
-}
-
-function drawMultiplier(ctx: CanvasRenderingContext2D, fx: Fx) {
-  const cx = W / 2 + 10, cy = H * 0.42;
-  const crashed = fx.phase === "crashed";
-  const col = crashed ? "#ff5a2a" : fx.phase === "idle" ? "#8fa6d8" : multColor(fx.mult);
-  const pulse = fx.phase === "flying" ? 1 + 0.025 * Math.sin(fx.clock * 7) : 1;
-  const text = fx.mult.toFixed(2) + "x";
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(pulse, pulse);
-  ctx.font = "800 50px ui-monospace, Menlo, Consolas, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = col; ctx.globalAlpha = 0.16; ctx.lineWidth = 16; ctx.strokeText(text, 0, 0); // glow halo
-  ctx.globalAlpha = 0.3; ctx.lineWidth = 8; ctx.strokeText(text, 0, 0);
-  ctx.globalAlpha = 1; ctx.strokeStyle = "rgba(0,0,0,.55)"; ctx.lineWidth = 4; ctx.strokeText(text, 0, 0);
-  ctx.fillStyle = col; ctx.fillText(text, 0, 0);
-  ctx.restore();
-  ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
-  let sub = "", subCol = "#cfe3ff";
-  if (fx.phase === "idle") sub = fx.labels.ready;
-  else if (crashed) { sub = fx.labels.crashed; subCol = "#ff5a2a"; }
-  else if (fx.phase === "cashed") { sub = fx.note || fx.labels.cashed; subCol = "#39ff88"; }
-  if (sub) {
-    const age = Math.min(1, (fx.clock - fx.phaseAt) * 5);
-    ctx.save(); ctx.translate(cx, cy + 40); ctx.scale(0.6 + 0.4 * age, 0.6 + 0.4 * age);
-    ctx.font = "800 17px system-ui, sans-serif"; ctx.globalAlpha = age;
-    ctx.strokeStyle = "rgba(0,0,0,.65)"; ctx.lineWidth = 4; ctx.strokeText(sub, 0, 0);
-    ctx.fillStyle = subCol; ctx.fillText(sub, 0, 0);
-    ctx.restore();
+  function updateParticles(dt: number) {
+    let n = 0;
+    for (let i = 0; i < CAP; i++) {
+      if (life[i] <= 0) continue;
+      life[i] -= dt;
+      if (life[i] <= 0) continue;
+      n++;
+      const k = kind[i];
+      if (k === SMOKE) { VX[i] *= 1 - 1.1 * dt; VY[i] *= 1 - 1.1 * dt; }
+      else if (k === FLAME) { size[i] *= 1 - 1.5 * dt; VX[i] *= 1 - 2 * dt; VY[i] *= 1 - 2 * dt; }
+      else if (k === SPARK) { VY[i] += 110 * dt; }
+      else if (k === FIRE) { VY[i] += 70 * dt; VX[i] *= 1 - 0.9 * dt; VY[i] *= 1 - 0.5 * dt; }
+      else { VY[i] += 240 * dt; VX[i] *= 1 - 0.4 * dt; }
+      X[i] += VX[i] * dt; Y[i] += VY[i] * dt;
+    }
+    alive = n;
   }
+
+  // ------------------------------------------------------------ frame
+  function frame(dt: number, input: SceneInput) {
+    dt = clamp(dt, 0.001, 0.05);
+    tAcc += dt;
+    ema += (dt - ema) * 0.05;
+    perf = ema > 0.028 ? Math.max(0.4, perf - dt * 0.8) : ema < 0.02 ? Math.min(1, perf + dt * 0.3) : perf;   // slow phones draw fewer particles
+
+    const { phase, mult, secs } = input;
+    const growth = input.growth > 0 ? input.growth : 0.12;
+    if (phase !== lastPhase) {
+      if (phase === "cashed") { exitT = 0; exitX = 0; exitY = 0; }
+      if (phase === "flying" || phase === "idle") exitT = -1;
+      lastPhase = phase;
+    }
+
+    // smooth view window: zooms out as the rocket climbs, eases back when a round ends
+    const targetT = Math.max(10, secs * 1.12), targetY = Math.max(2, mult * 1.18);
+    const ease = Math.min(1, dt * 3.2);
+    tMaxS += (targetT - tMaxS) * ease; yMaxS += (targetY - yMaxS) * ease;
+    if (yMaxS < 1.05) yMaxS = 1.05;
+
+    // rocket geometry
+    const cont = Math.exp(growth * secs);                       // continuous multiplier along the curve
+    const ex = mapX(secs), ey = mapY(Math.min(cont, yMaxS * 3));
+    const vx = (px1 - px0) / tMaxS, vy = growth * cont * ((py1 - py0) / (yMaxS - 1));
+    const ang = phase === "idle" ? 0.62 : clamp(Math.atan2(vx, vy), 0.18, 1.3);      // lean into the climb: steeper as it accelerates
+    const wob = phase === "flying" ? Math.sin(tAcc * 9) * 0.02 : Math.sin(tAcc * 2) * 0.015;
+    rot += (ang + wob - rot) * Math.min(1, dt * 6);
+    const dirX = Math.sin(rot), dirY = -Math.cos(rot);          // unit vector the nose points along
+    let bx = ex, by = ey;
+    if (exitT >= 0) {
+      exitT += dt;
+      const sp = 140 + exitT * 520;
+      exitX += dirX * sp * dt; exitY += dirY * sp * dt;
+      bx += exitX; by += exitY;
+    }
+    rx = bx; ry = by;
+    const gone = exitT >= 0 && (bx > W + S * 2 || by < -S * 2);
+
+    // ---- emissions
+    const showRocket = phase !== "crashed" && !gone;
+    if (showRocket) {
+      const power = phase === "flying" ? 0.8 + Math.min(1, Math.log10(Math.max(1, mult))) * 0.9 : phase === "cashed" ? 1.5 : 0.28;
+      emitFlame(bx - dirX * S * 0.66, by - dirY * S * 0.66, dirX, dirY, power, dt);
+    }
+    updateParticles(dt);
+
+    // ---- draw
+    g.save();
+    if (shake > 0.2) { g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake *= Math.exp(-dt * 6); } else shake = 0;
+    if (bg) g.drawImage(bg, 0, 0, W, H); else { g.fillStyle = "#0b0720"; g.fillRect(0, 0, W, H); }
+    const rate = (phase === "flying" ? 6 + Math.min(60, mult * 3) : phase === "cashed" ? 40 : 2) * dt * 10;
+    drawStars(rate);
+    drawDrifters();
+    drawGrid(secs, cont);
+    drawCurve(secs, growth, phase === "crashed");
+    drawParticles(1);
+    if (showRocket && sprite) {
+      g.save();
+      g.translate(bx, by); g.rotate(rot);
+      if (phase === "flying" || phase === "cashed") {                      // flame cone: flickering additive glow right behind the nozzle
+        g.globalCompositeOperation = "lighter";
+        const fl = S * (0.7 + Math.random() * 0.35) * (phase === "cashed" ? 1.5 : 1);
+        const fg = g.createLinearGradient(0, S * 0.6, 0, S * 0.6 + fl);
+        fg.addColorStop(0, "rgba(255,230,120,.95)"); fg.addColorStop(0.5, "rgba(255,120,30,.6)"); fg.addColorStop(1, "rgba(255,40,20,0)");
+        g.fillStyle = fg; g.beginPath(); g.moveTo(-S * 0.2, S * 0.6); g.lineTo(S * 0.2, S * 0.6); g.lineTo(0, S * 0.6 + fl); g.closePath(); g.fill();
+        g.globalCompositeOperation = "source-over";
+      }
+      g.drawImage(sprite, -S, -1.1 * S - 0.05 * S, 2 * S, 2.2 * S);
+      g.restore();
+    }
+    drawParticles(2);
+    if (ring > 0) {                                                       // shockwave
+      ring += dt;
+      const r = ring * W * 1.8, a = Math.max(0, 1 - ring / 0.55);
+      if (a <= 0) ring = 0;
+      else { g.strokeStyle = "rgba(255,170,80," + (a * 0.7).toFixed(2) + ")"; g.lineWidth = 3 + a * 5; g.beginPath(); g.arc(ringX, ringY, r, 0, TAU); g.stroke(); }
+    }
+    if (flash > 0.01) { g.fillStyle = "rgba(255,240,220," + flash.toFixed(2) + ")"; g.fillRect(0, 0, W, H); flash *= Math.exp(-dt * 7); } else flash = 0;
+    g.restore();
+  }
+
+  return {
+    resize,
+    frame,
+    firework,
+    explode,
+    busy: () => alive > 0 || shake > 0 || flash > 0 || ring > 0 || (exitT >= 0 && rx <= W + S * 2 && ry >= -S * 2),
+    setQuality: (nq) => { q = nq; },
+  };
 }
