@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import "./gametiles.css";
-import { GAME_META, gt } from "./gameCatalog";
+import { GAME_META, artSrc, gt } from "./gameCatalog";
 
 const Fire = () => (
   <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 2c1 3.5-1.5 5-1.5 7.5 0 1 .6 1.8 1.3 2.2C10 11.2 8 9.8 8 7c-3 2.5-4 5.2-4 8a8 8 0 0 0 16 0c0-4.3-3-6.4-4.5-9-.5 1.6-1.2 2.4-2 3C14.4 6.8 13.5 4.2 12 2z" /></svg>
@@ -37,10 +37,10 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
       <span className={"gt-media" + (loaded || !showArt ? " ready" : "")}>
         {showArt ? (
           <img
-            src={`/images/games/${id}.webp`}
+            src={artSrc(id)}
             alt=""
-            width={192}
-            height={160}
+            width={180}
+            height={150}
             loading={priority ? "eager" : "lazy"}
             decoding="async"
             {...eager}

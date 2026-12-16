@@ -10,5 +10,8 @@
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
+/images/games/*
+  Cache-Control: public, max-age=31536000, immutable
+
 /brand/*
   Cache-Control: public, max-age=2592000
