@@ -105,7 +105,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
   const [resume, setResume] = useState<any>(null);      // open poker hand from /games/active
   const [tank, setTank] = useState<any>(null);          // open Tank round (server view) or null
-  const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number } | null>(null);
+  const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number; seedHash?: string } | null>(null);
   const [out, setOut] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [bal, setBal] = useState<string | null>(null);
@@ -138,7 +138,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setTank(r);
       setCrashInfo(null);
     } else {
-      setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
+      setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now(), seedHash: r.seedHash });
     }
     setRound(r.roundId);
   };
@@ -219,7 +219,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     const r = await run(() => post("/games/crash/start", { amount, idempotencyKey: key }));
     if (r?.roundId) {
       idemKeyRef.current = newKey();
-      setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now() });
+      setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now(), seedHash: r.seedHash });
       setRound(r.roundId);
     }
   };
@@ -447,7 +447,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       </div>
 
       <div className="card">
-        {game !== "multi-hot-5" && (
+        {game !== "multi-hot-5" && game !== "crash" && (
           <>
             <p className="muted" style={{ marginTop: 0 }}>{game === "dice" ? "1 · " : ""}{t("bet")}</p>
             <BetChips presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
@@ -496,6 +496,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onCashout={cashCrash}
             onStatusResolved={onCrashStatusResolved}
             onError={showErr}
+            balance={bal}
+            onSelectStake={setStake}
           />
         )}
         {game === "limbo" && <LimboGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}

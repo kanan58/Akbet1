@@ -11,6 +11,7 @@
     "migrate": "node scripts/migrate.mjs",
     "typecheck": "tsc --noEmit",
     "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/auth-test.ts",
+    "test:crashlive": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/crash-live-test.ts",
     "test:prompt": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/prompt-code-test.ts",
     "test:games": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/games-test.ts",
     "test:arcade": "tsx sim/arcade-test.ts",
