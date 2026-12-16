@@ -1,0 +1,46 @@
+/* Mines: modern extras (multiplier ladder, auto cash-out, sticky action bar, win celebration). Pure CSS: no images, only transform/opacity animate. */
+.mx-board { position: relative; }
+
+/* multiplier ladder: the steps of the payout curve, current step highlighted */
+.mx-ladder { display: flex; gap: 6px; overflow-x: auto; padding: 8px 2px 4px; margin-top: 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.mx-ladder::-webkit-scrollbar { display: none; }
+.mx-step-pill { flex: none; min-width: 52px; text-align: center; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; padding: 5px 9px; border-radius: 999px;
+  color: var(--mx-muted); background: rgba(255, 255, 255, .05); border: 1px solid var(--mx-line); }
+.mx-step-pill.done { color: #062b1a; background: linear-gradient(#7dffc6, #23e38e); border-color: #1bb874; }
+.mx-step-pill.now { color: #2a1a00; background: linear-gradient(#ffe27a, #f5b718); border-color: #ffd45e; box-shadow: 0 0 0 2px rgba(245, 183, 24, .35), 0 0 12px rgba(245, 183, 24, .55); transform: scale(1.08); }
+.mx-step-pill.next { color: #ffe27a; border-color: var(--mx-gold); background: rgba(245, 183, 24, .12); }
+
+.mx-outlook { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 6px 0 0; font-size: 12px; color: var(--mx-muted); }
+.mx-outlook b { color: var(--mx-text); font-variant-numeric: tabular-nums; }
+.mx-outlook b.up { color: var(--mx-em); }
+
+/* auto cash-out */
+.mx-autoRow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 10px 0 8px; font-size: 12px; color: var(--mx-muted); }
+.mx-autoRow > span { margin-right: 2px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.mx-mini { min-width: 44px; min-height: 34px; padding: 0 10px; border-radius: 999px; border: 1.5px solid var(--mx-line); background: var(--mx-panel); color: var(--mx-text);
+  font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation; }
+.mx-mini.on { border-color: var(--mx-em); color: #032415; background: linear-gradient(#8bffd0, #23e38e); box-shadow: 0 0 10px rgba(46, 229, 157, .45); }
+.mx-mini:active { transform: translateY(1px); }
+
+/* the PLAY / CASH OUT bar stays reachable on a long page */
+.mx-actions { position: sticky; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 6; padding: 10px 0 2px; margin-top: 4px;
+  background: linear-gradient(180deg, rgba(8, 15, 34, 0), #080f22 42%); }
+
+.mx-keys { display: none; margin: 8px 0 0; font-size: 11px; color: var(--mx-muted); text-align: center; }
+@media (hover: hover) and (pointer: fine) { .mx-keys { display: block; } }
+
+/* win celebration over the board */
+.mx-cele { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; pointer-events: none;
+  background: radial-gradient(60% 50% at 50% 50%, rgba(8, 15, 34, .78), rgba(8, 15, 34, 0)); animation: mxCeleIn .3s ease-out both, mxCeleOut .4s ease-in 2.3s both; border-radius: 14px; overflow: hidden; }
+.mx-cele b { font-size: 26px; font-weight: 900; letter-spacing: .08em; color: #ffe27a; text-shadow: 0 2px 0 #7a5206, 0 0 18px rgba(245, 183, 24, .8); }
+.mx-cele.t2 b { font-size: 32px; } .mx-cele.t3 b { font-size: 36px; color: #fff3b0; }
+.mx-cele span { font-size: 15px; font-weight: 800; color: var(--mx-em); font-variant-numeric: tabular-nums; }
+.mx-cele strong { font-size: 24px; font-weight: 900; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 2px 8px rgba(0, 0, 0, .6); }
+.mx-cele i { position: absolute; top: -10px; left: var(--x); width: 7px; height: 12px; background: var(--c); border-radius: 2px; transform: rotate(var(--r)); animation: mxConfetti 1.6s ease-in var(--t) both; }
+@keyframes mxCeleIn { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+@keyframes mxCeleOut { to { opacity: 0; } }
+@keyframes mxConfetti { to { transform: translateY(260px) rotate(calc(var(--r) + 360deg)); opacity: 0; } }
+
+.mx.calm .mx-cele, .mx.calm .mx-step-pill.now { animation: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .mx-cele, .mx-cele i { animation: none; } .mx-step-pill.now { transform: none; } }
+@media (max-width: 359px) { .mx-step-pill { min-width: 46px; padding: 4px 7px; font-size: 11px; } .mx-mini { min-width: 40px; } }

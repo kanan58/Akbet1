@@ -7,6 +7,8 @@ import { buzz, calm, floor2, money } from "./zxkit";
 import { BombArt, Burst, Defs, GemArt, Icon, fmtBig } from "./minesArt";
 import * as sfx from "./minesSfx";
 import "./mines.css";
+import "./minesPlus.css";
+import { AUTO_CHIPS, isAutoTarget, ladderWindow, outlook, shouldAutoCash, winTier } from "./minesLogic";
 
 interface MinesProps {
   amount: number;
@@ -40,6 +42,8 @@ const TEXT = {
     boom: "Boom! You hit a mine", cashed: "Cashed out", cleared: "Board cleared", lost: "Lost", won: "Won",
     gems: "Gems left", bombs: "Bombs", payout: "Payout", random: "Random Pick", recent: "Recent",
     half: "½", dbl: "2x", max: "Max", stake: "Quick stake", firstPick: "1st pick", clearAll: "Clear all", gemW: "gem", bombW: "bomb",
+    ladder: "Multipliers", nextWin: "Next win", profit: "Profit", auto: "Auto cash out", off: "Off",
+    nice: "NICE WIN", big: "BIG WIN", mega: "MEGA WIN", keys: "Shortcuts: R random pick, C cash out",
   },
   am: {
     mines: "ፈንጂዎች", mult: "ብዜት", cash: "የሚቀበሉት", next: "ቀጣይ", bet: "ውርርድ", safe: "ያገኙት ደህና",
@@ -49,9 +53,13 @@ const TEXT = {
     boom: "ቡም! ፈንጂ መቱ", cashed: "ተቀብለዋል", cleared: "ሰሌዳው ተጠርጓል", lost: "ተሸንፈዋል", won: "አሸንፈዋል",
     gems: "የቀሩ ዕንቁዎች", bombs: "ፈንጂዎች", payout: "ክፍያ", random: "በዘፈቀደ ምረጥ", recent: "የቅርብ ጊዜ",
     half: "½", dbl: "2x", max: "ቢበዛ", stake: "ፈጣን ውርርድ", firstPick: "1ኛ ምርጫ", clearAll: "ሁሉንም ሲያጸዱ", gemW: "ዕንቁ", bombW: "ፈንጂ",
+    ladder: "ብዜቶች", nextWin: "ቀጣይ ድል", profit: "ትርፍ", auto: "ራስ-ሰር ገንዘብ ተቀበል", off: "አጥፋ",
+    nice: "ጥሩ ድል!", big: "ትልቅ ድል!", mega: "እጅግ ትልቅ ድል!", keys: "አቋራጭ፦ R በዘፈቀደ ምረጥ፣ C ገንዘብ ተቀበል",
   },
 };
 const MINE_CHIPS = [1, 3, 5, 10, 15, 20, 24];
+const AUTO_KEY = "akbet.mines.auto";
+const CONFETTI = ["#2ee59d", "#f5b718", "#5ec8ff", "#ff4d5e"];
 const risk = (m: number) => (m <= 3 ? "low" : m <= 8 ? "med" : m <= 15 ? "high" : "ext") as "low" | "med" | "high" | "ext";
 const level = (m: number) => (m <= 0 ? 0 : m < 2 ? 1 : m < 10 ? 2 : 3);
 
@@ -159,7 +167,7 @@ export default function MinesGame({
 
   // Payout curve preview for the chosen mine count (read-only, cached per count).
   useEffect(() => {
-    if (live || curves[mineCount]) return;
+    if (curves[mineCount]) return;
     let dead = false;
     const t = setTimeout(() => {
       api(`/games/mines/odds?mines=${mineCount}`).then((r: any) => {
@@ -168,7 +176,7 @@ export default function MinesGame({
       }).catch(() => { /* older API without the preview: the picker works without it */ });
     }, 250);
     return () => { dead = true; clearTimeout(t); };
-  }, [mineCount, live, curves]);
+  }, [mineCount, curves]);
   const curve = curves[mineCount] ?? null;
   const nextMult: number | null = live ? (minesInfo && gemsLeft > 0 ? minesInfo.next : null) : !ended && curve ? curve[0]! : null;
 
@@ -183,6 +191,67 @@ export default function MinesGame({
     () => (history ?? []).filter((r: any) => r?.game === "mines").slice(0, 8).map((r: any) => ({ id: String(r.roundId), m: Number(r.multiplier) || 0 })),
     [history],
   );
+
+  // ---- modern extras: auto cash-out, multiplier ladder, next-win line, shortcuts, big-win celebration ----
+  // None of these decides anything: tile results and payouts still come from the server.
+  const [auto, setAuto] = useState<number>(0);
+  useEffect(() => {
+    try { const v = Number(localStorage.getItem(AUTO_KEY)); if (isAutoTarget(v)) setAuto(v); } catch { /* storage blocked: stays off */ }
+  }, []);
+  const chooseAuto = (v: number) => {
+    setAuto(v);
+    try { localStorage.setItem(AUTO_KEY, String(v)); } catch { /* ignore */ }
+    if (!mutedRef.current) sfx.tick();
+  };
+  const autoFired = useRef("");
+  useEffect(() => {
+    if (shouldAutoCash({ live, auto, mult, found: opened.length, busy, alreadyFired: autoFired.current === round })) {
+      autoFired.current = round;      // once per round
+      void cash();
+    }
+  }, [live, auto, mult, opened.length, busy, round]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ladder = useMemo(() => (curve && (live || ended) ? ladderWindow(curve, opened.length) : []), [curve, live, ended, opened.length]);
+  const ladderRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = ladderRef.current?.querySelector<HTMLElement>(".now, .next");
+    el?.scrollIntoView?.({ block: "nearest", inline: "center", behavior: calmMode ? "auto" : "smooth" });
+  }, [opened.length, ladder.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const look = outlook(amount, mult, nextMult);
+
+  // desktop shortcuts: R = random pick, C = cash out
+  const keyAct = useRef({ live: false, busy: false, found: 0, randomPick, cash });
+  keyAct.current = { live, busy, found: opened.length, randomPick, cash };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+      const a = keyAct.current;
+      if (!a.live || a.busy) return;
+      const k = e.key.toLowerCase();
+      if (k === "r") { e.preventDefault(); a.randomPick(); }
+      else if (k === "c" && a.found > 0) { e.preventDefault(); void a.cash(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // celebration after a cash-out of 2x or more (once per round)
+  const [cele, setCele] = useState<{ k: string; tier: 1 | 2 | 3; amt: number; m: number } | null>(null);
+  const celeKey = useRef("");
+  useEffect(() => {
+    if (!ended || lost || !out || out.status !== "won") return;
+    const m = Number(out.multiplier) || 0;
+    const key = String(out.roundId ?? `${out.payout}-${m}`);
+    if (celeKey.current === key) return;
+    celeKey.current = key;
+    const tier = winTier(m);
+    if (tier === 0) return;
+    setCele({ k: key, tier, amt: Number(out.payout ?? 0), m });
+    const t = setTimeout(() => setCele(null), 2800);
+    return () => clearTimeout(t);
+  }, [ended, lost, out]); // eslint-disable-line react-hooks/exhaustive-deps
 
   let banner: ReactNode = null;
   if (ended && out && out.status && out.status !== "open") {
@@ -225,6 +294,19 @@ export default function MinesGame({
             <div className="mx-stat"><span className="mx-k">{s.payout}</span><b key={potential} className={"mx-v " + (potential > 0 ? "em pop" : "dim")}>{potential > 0 ? money(potential) : "0.00"}</b></div>
           </div>
           <div className="mx-meter" aria-hidden="true"><i style={{ width: `${(opened.length / safeTotal) * 100}%` }} /></div>
+          {ladder.length > 0 && (
+            <div className="mx-ladder" ref={ladderRef} role="list" aria-label={s.ladder}>
+              {ladder.map((p) => (
+                <span key={p.i} role="listitem" className={"mx-step-pill " + p.state}>{p.state === "done" ? "✓ " : ""}x{Number(p.m.toFixed(2))}</span>
+              ))}
+            </div>
+          )}
+          {live && (look.nextPayout !== null || look.profit > 0) && (
+            <p className="mx-outlook">
+              {look.nextPayout !== null && <span>{s.nextWin} <b>{money(look.nextPayout)}</b></span>}
+              {look.profit > 0 && <span>{s.profit} <b className="up">+{money(look.profit)}</b></span>}
+            </p>
+          )}
         </div>
 
         {banner}
@@ -265,6 +347,16 @@ export default function MinesGame({
               </button>
             );
           })}
+          {cele && (
+            <div key={cele.k} className={"mx-cele t" + cele.tier} role="status">
+              {!calmMode && Array.from({ length: 18 }, (_, i) => (
+                <i key={i} style={{ "--x": `${(i * 53) % 100}%`, "--r": `${(i * 47) % 360}deg`, "--t": `${(i % 6) * 0.12}s`, "--c": CONFETTI[i % 4] } as CSSProperties} />
+              ))}
+              <b>{[s.nice, s.big, s.mega][cele.tier - 1]}</b>
+              <span>x{Number(cele.m.toFixed(2))}</span>
+              <strong>{money(cele.amt)}</strong>
+            </div>
+          )}
         </div>
 
         {!live && (
@@ -293,6 +385,13 @@ export default function MinesGame({
           </>
         )}
 
+        <div className="mx-autoRow" role="group" aria-label={s.auto}>
+          <span>{s.auto}</span>
+          {AUTO_CHIPS.map((v) => (
+            <button key={v} type="button" className={"mx-mini" + (v === auto ? " on" : "")} aria-pressed={v === auto} onClick={() => chooseAuto(v)}>{v === 0 ? s.off : `${v}x`}</button>
+          ))}
+        </div>
+
         {!live ? (
           <div className="mx-actions">
             <button type="button" className="mx-cta" disabled={disabled || busy || !(amount > 0)} onClick={start}><span>💣 {s.play}</span></button>
@@ -303,13 +402,15 @@ export default function MinesGame({
               type="button"
               className={"mx-cta cash" + (opened.length > 0 && !busy ? " pulse" : opened.length === 0 ? " wait" : "")}
               disabled={busy || opened.length === 0}
+              aria-keyshortcuts="C"
               onClick={cash}
             >
               <span>{opened.length === 0 ? s.pickFirst : `${s.cashout} · ${money(potential)}`}</span>
             </button>
-            <button type="button" className="mx-rand" disabled={busy} onClick={randomPick}><span>🎲 {s.random}</span></button>
+            <button type="button" className="mx-rand" disabled={busy} aria-keyshortcuts="R" onClick={randomPick}><span>🎲 {s.random}</span></button>
           </div>
         )}
+        {live && <p className="mx-keys">{s.keys}</p>}
       </div>
     </div>
   );
