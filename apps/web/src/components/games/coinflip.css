@@ -37,3 +37,8 @@
   font-weight: 800;
   font-size: 15px;
 }
+
+/* Header row (title + sound button; .b1-head comes from batch1.css) and the result glow after a flip. */
+.cf-title { font-weight: 800; font-size: 15px; letter-spacing: .02em; }
+.coin-wrap .coin.won { filter: drop-shadow(0 0 14px rgba(255, 200, 60, 0.85)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45)); }
+.coin-wrap .coin.lost { filter: grayscale(0.35) brightness(0.85) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45)); }
