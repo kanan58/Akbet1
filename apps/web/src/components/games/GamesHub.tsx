@@ -498,7 +498,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onError={showErr}
           />
         )}
-        {game === "limbo" && <LimboGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
+        {game === "limbo" && <LimboGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} balance={bal} onSelectStake={setStake} />}
         {game === "rps" && <RpsGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "keno" && <KenoGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} />}
         {game === "scratch" && <ScratchGame amount={amount} busy={busy} disabled={off} lang={lang} lastOut={out} runBet={runInstantBet} balance={bal} onSelectStake={setStake} />}

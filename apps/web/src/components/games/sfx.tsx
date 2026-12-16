@@ -6,7 +6,7 @@ import "./batch1.css";
 type Lang = "en" | "am";
 
 // ---------- Web Audio synthesis: nothing to download ----------
-export type SfxName = "tap" | "gem" | "boom" | "win" | "lose" | "push" | "tick" | "deal" | "chime" | "bust" | "fanfare";
+export type SfxName = "tap" | "gem" | "boom" | "win" | "lose" | "push" | "tick" | "deal" | "chime" | "bust" | "fanfare" | "whoosh" | "thud";
 
 let ctx: AudioContext | null = null;
 function audio(): AudioContext | null {
@@ -120,6 +120,33 @@ const SFX: Record<SfxName, (c: AudioContext, step: number) => void> = {
     const t = c.currentTime;
     [523, 659, 784, 1046, 1318].forEach((f, i) => tone(c, f, f, t + i * 0.09, 0.24, "triangle", 0.13));
     [1046, 1318, 1568].forEach((f) => tone(c, f, f, t + 0.5, 0.7, "sine", 0.09));
+  },
+  // Limbo rocket: a rising filtered-noise whoosh with a low engine tone under it, and a low thud for a miss
+  whoosh: (c) => {
+    const t = c.currentTime, dur = 1.1;
+    const len = Math.max(1, Math.floor(c.sampleRate * dur));
+    const buf = c.createBuffer(1, len, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin(Math.PI * Math.pow(i / len, 0.6));
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    const bp = c.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(220, t);
+    bp.frequency.exponentialRampToValueAtTime(2600, t + dur);
+    const g = c.createGain();
+    g.gain.value = 0.3;
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(c.destination);
+    src.start(t);
+    tone(c, 90, 220, t, dur * 0.8, "sawtooth", 0.03);
+  },
+  thud: (c) => {
+    const t = c.currentTime;
+    tone(c, 110, 42, t, 0.28, "sine", 0.2);
+    rumble(c, t, 0.18, 0.16);
   },
 };
 
