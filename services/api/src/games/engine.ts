@@ -204,6 +204,12 @@ export function minesSurviveProb(m: number, k: number): number {
 }
 export const minesMultiplier = (rtp: number, m: number, k: number): number =>
   floor2(rtp / 100 / minesSurviveProb(m, k));
+/** Payout multiplier after k safe picks, for k = 1 .. 25 - m (index k - 1). Read-only preview for the UI; the round itself pays minesMultiplier(). */
+export function minesCurve(rtp: number, m: number): number[] {
+  const out: number[] = [];
+  for (let k = 1; k <= MINES_TILES - m; k++) out.push(minesMultiplier(rtp, m, k));
+  return out;
+}
 export function placeMines(m: number): number[] {
   const t = Array.from({ length: MINES_TILES }, (_, i) => i);
   for (let i = MINES_TILES - 1; i > 0; i--) {

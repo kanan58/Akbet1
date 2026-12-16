@@ -127,6 +127,13 @@ gamesRouter.get("/crash/live", async (req, res) => res.json(await G.crashLive(ui
 gamesRouter.post("/crash/status", async (req, res) => res.json(await G.crashStatus(uid(req), roundId.parse(req.body).roundId)));
 gamesRouter.post("/crash/cashout", async (req, res) => res.json(await G.crashCashout(uid(req), roundId.parse(req.body).roundId)));
 
+// Read-only payout curve for the mine-count picker: multiplier after 1, 2, ... safe picks at the live RTP.
+gamesRouter.get("/mines/odds", async (req, res) => {
+  const q = z.object({ mines: z.coerce.number().int().min(1).max(24) }).parse(req.query);
+  const { rtp, maxPayout } = await arcadeInfo("mines");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ mines: q.mines, tiles: E.MINES_TILES, steps: E.minesCurve(rtp, q.mines), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
 gamesRouter.post("/mines/start", async (req, res) => {
   const b = z.object({ amount, mines: z.number().int().min(1).max(24), idempotencyKey: idem }).parse(req.body);
   res.json(await G.minesStart(uid(req), b.amount, b.mines, b.idempotencyKey));
