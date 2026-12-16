@@ -5,6 +5,8 @@ import * as G from "./play.js";
 import * as E from "./engine.js";
 import * as A from "./arcade.js";
 import * as AG from "./arcadePlay.js";
+import * as RC from "./roadCross.js";
+import * as RP from "./roadCrossPlay.js";
 import * as PG from "./pokerPlay.js";
 import { isPokerGame, minRtp } from "./poker.js";
 import { cached } from "../cache.js";
@@ -146,7 +148,7 @@ gamesRouter.post("/mines/cashout", async (req, res) => res.json(await G.minesCas
 
 // ---------------------------------------------------------------------------------------------
 // Arcade games: Limbo, Hi-Lo, Rock Paper Scissors, Keno, Scratch. All randomness, odds and payouts are decided on the server.
-// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch,tank".
+// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch,tank,roadcross".
 // ---------------------------------------------------------------------------------------------
 
 // Read-only quote data (settings only, no wallet access). Cached like the dice odds.
@@ -260,6 +262,26 @@ gamesRouter.post("/tank/cashout", async (req, res) => {
   res.json(await AG.tankCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
+// Road Cross: pick a risk level, start, then cross lane by lane (1 - 20) or cash out. The server rolls every lane from the round seed.
+// Kill switch: DISABLED_GAMES="roadcross".
+gamesRouter.get("/roadcross/config", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("roadcross");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ lanes: RC.ROAD_LANES, risks: RC.ROAD_RISKS, ladders: RC.roadLadders(rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/roadcross/start", async (req, res) => {
+  const b = z.object({ amount, risk: z.enum(RC.ROAD_RISKS), idempotencyKey: idem }).parse(req.body);
+  res.json(await RP.roadStart(uid(req), b.amount, b.risk, b.idempotencyKey));
+});
+gamesRouter.post("/roadcross/advance", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await RP.roadAdvance(uid(req), b.roundId, b.idempotencyKey));
+});
+gamesRouter.post("/roadcross/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await RP.roadCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
 // ---------------------------------------------------------------------------------------------
 // House-Banked Poker: deal, then one decision. The path segment is the game id, so DISABLED_GAMES="pai_gow_poker" works.
 // ---------------------------------------------------------------------------------------------
@@ -293,7 +315,7 @@ gamesRouter.post("/pai_gow_poker/house-way", async (req, res) => {
   res.json(await PG.paiGowHouseWay(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / poker round from its revealed seed and checks the HMAC proof.
+// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / roadcross / poker round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
   res.json(await AG.verifyArcadeRound(uid(req), id));
