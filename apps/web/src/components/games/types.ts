@@ -54,6 +54,46 @@ export interface TankResult {
 /** One row of GET /games/tank/config. */
 export interface TankLadderRow { stage: number; surviveChance: number; clearChance: number; multiplier: number }
 
+// ---- Road Cross (server views: services/api/src/games/roadCross.ts roadOpenView / roadCrossPlay settlement) ----
+export type RoadRisk = "easy" | "medium" | "hard" | "hardcore";
+export interface RoadStepView { lane: number; win: boolean }
+export interface RoadNextView { lane: number; surviveChance: number; multiplier: number }
+/** Open round, as returned by /games/roadcross/start, /advance (while the round goes on) and /games/active. */
+export interface RoadRoundView {
+  roundId: string;
+  game: "roadcross";
+  status: "open";
+  bet: number;
+  risk: RoadRisk;
+  lane: number;             // lanes cleared so far (0 - 20)
+  lanes: number;            // 20
+  multiplier: number;       // current cash-out multiplier, 0 before the first lane
+  canCashout: boolean;
+  next: RoadNextView | null;
+  steps: RoadStepView[];
+  seedHash: string;
+  balance?: string | number;
+}
+/** Finished round: a hit ("loss"), a cash-out, all 20 lanes cleared ("clear"), the max win reached ("cap") or an abandoned round ("expired"). */
+export interface RoadResult {
+  roundId: string;
+  game: "roadcross";
+  status: "won" | "lost" | "push";
+  won: boolean;
+  push: boolean;
+  bet: number;
+  payout: number;
+  multiplier: number;
+  cleared: number;
+  risk: RoadRisk;
+  end: "loss" | "cashout" | "clear" | "cap" | "expired";
+  steps: RoadStepView[];
+  proof?: { seedHash?: string; rtpUsed?: number } & Record<string, unknown>;
+  balance?: string | number;
+}
+/** One row of GET /games/roadcross/config (ladders[risk]). */
+export interface RoadLadderRow { lane: number; surviveChance: number; clearChance: number; multiplier: number }
+
 // ---------- Keno ----------
 export type Lang = "en" | "am";
 
