@@ -148,7 +148,7 @@ gamesRouter.post("/mines/cashout", async (req, res) => res.json(await G.minesCas
 
 // ---------------------------------------------------------------------------------------------
 // Arcade games: Limbo, Hi-Lo, Rock Paper Scissors, Keno, Scratch. All randomness, odds and payouts are decided on the server.
-// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch,tank,roadcross".
+// Same rules as every other game: idempotencyKey = safe retry, kill switch via DISABLED_GAMES="limbo,hilo,rps,keno,scratch,tank,roadcross,towers".
 // ---------------------------------------------------------------------------------------------
 
 // Read-only quote data (settings only, no wallet access). Cached like the dice odds.
@@ -313,6 +313,30 @@ gamesRouter.post("/pai_gow_poker/set", async (req, res) => {
 gamesRouter.post("/pai_gow_poker/house-way", async (req, res) => {
   const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
   res.json(await PG.paiGowHouseWay(uid(req), b.roundId, b.idempotencyKey));
+});
+
+// Towers: start a round with a difficulty, pick one tile per row (8 rows) or cash out. The server draws every trap from the round seed.
+const towersLevel = z.enum(A.TOWERS_LEVEL_IDS);
+gamesRouter.get("/towers/config", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("towers");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({
+    rows: A.TOWERS_ROWS,
+    levels: Object.fromEntries(A.TOWERS_LEVEL_IDS.map((id) => [id, { ...A.TOWERS_LEVELS[id], ladder: A.towersLadder(rtp, id) }])),
+    ...(maxPayout !== undefined ? { maxPayout } : {}),
+  });
+});
+gamesRouter.post("/towers/start", async (req, res) => {
+  const b = z.object({ amount, level: towersLevel, idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.towersStart(uid(req), b.amount, b.level, b.idempotencyKey));
+});
+gamesRouter.post("/towers/pick", async (req, res) => {
+  const b = roundId.extend({ tile: z.number().int().min(0).max(9), idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.towersPick(uid(req), b.roundId, b.tile, b.idempotencyKey));
+});
+gamesRouter.post("/towers/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await AG.towersCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
 // Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / roadcross / poker round from its revealed seed and checks the HMAC proof.

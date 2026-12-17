@@ -42,6 +42,7 @@ const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading
 const ThreeCardPokerGame = dynamic(() => import("./ThreeCardPokerGame"), { ssr: false, loading: GameLoading });
 const PaiGowPokerGame = dynamic(() => import("./PaiGowPokerGame"), { ssr: false, loading: GameLoading });
 const TankGame = dynamic(() => import("./TankGame"), { ssr: false, loading: GameLoading });
+const TowersGame = dynamic(() => import("./TowersGame"), { ssr: false, loading: GameLoading });
 const RoadCrossGame = dynamic(() => import("./RoadCrossGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
@@ -60,6 +61,7 @@ const GAMES = [
   ["scratch", "🎟️"],
   ["tank", "🛡️"],
   ["roadcross", "🐔"],
+  ["towers", "🏰"],
   ["three_card_poker", "♠️"],
   ["pai_gow_poker", "🎴"],
 ] as const;
@@ -108,6 +110,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
   const [resume, setResume] = useState<any>(null);      // open poker hand from /games/active
   const [tank, setTank] = useState<any>(null);          // open Tank round (server view) or null
+  const [towers, setTowers] = useState<any>(null);        // open Towers round (server view) or null
   const [road, setRoad] = useState<any>(null);          // open Road Cross round (server view) or null
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number; seedHash?: string } | null>(null);
   const [out, setOut] = useState<any>(null);
@@ -143,6 +146,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setCrashInfo(null);
     } else if (r.game === "roadcross") {
       setRoad(r);
+      setCrashInfo(null);
+    } else if (r.game === "towers") {
+      setTowers(r);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now(), seedHash: r.seedHash });
@@ -391,6 +397,35 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     return r;
   };
 
+  // Towers: the server picks the row and answers every tap. One (round, row, tile) keeps ONE idempotency key until answered.
+  const finishTowers = (r: any) => {
+    if (r.status === "open") { setTowers(r); setRound(r.roundId); return; }
+    setTowers(null);
+    setRound("");
+    loadHistory();
+  };
+  const syncTowers = () => api("/games/active").then((rounds: any[]) => {
+    const r = rounds.find((x) => x.game === "towers");
+    if (r) { setTowers(r); setRound(r.roundId); } else { setTowers(null); setRound(""); }
+  }).catch(() => {});
+  const startTowers = async (level: string) => {
+    if (!validBet()) return;
+    const key = idemKeyRef.current;
+    const r = await run(() => post("/games/towers/start", { amount, level, idempotencyKey: key }));
+    if (r?.roundId) { idemKeyRef.current = newKey(); finishTowers(r); } else syncTowers();
+    return r;
+  };
+  const pickTowers = async (tile: number) => {
+    const r = await run(() => post("/games/towers/pick", { roundId: round, tile, idempotencyKey: keyFor(`${round}:${towers?.stage ?? 0}:${tile}`) }));
+    if (r?.roundId) finishTowers(r); else syncTowers();
+    return r;
+  };
+  const cashTowers = async () => {
+    const r = await run(() => post("/games/towers/cashout", { roundId: round, idempotencyKey: keyFor(`${round}:tcash`) }));
+    if (r?.roundId) finishTowers(r); else syncTowers();
+    return r;
+  };
+
   const choose = (g: string) => {
     if (busy) return;
     setGame(g);
@@ -403,10 +438,11 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setHilo(null);
     setTank(null);
     setRoad(null);
+    setTowers(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
     setResume(null);
-    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank" || g === "roadcross" || g === "three_card_poker" || g === "pai_gow_poker")) {
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank" || g === "roadcross" || g === "towers" || g === "three_card_poker" || g === "pai_gow_poker")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -419,6 +455,8 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const headline = (o: any): string => {
     if (!o) return "";
     if (o.game === "hilo" && o.status === "open") return `🃏 ${o.wins} · ${o.multiplier}x`;
+    if (o.game === "towers" && o.status === "open") return `🏰 ${o.stage}/${o.rows} · ${o.multiplier}x`;
+    if (o.game === "towers") return `🏰 ${o.cleared ?? 0}/8`;
     if (o.game === "tank" && o.status === "open") return `🛡️ ${o.stage}/${o.stages} · ${o.multiplier}x`;
     if (o.game === "roadcross" && o.status === "open") return `🐔 ${o.lane}/${o.lanes} · ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === false) return l.boom;
@@ -579,6 +617,19 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onCashout={cashTank}
           />
         )}
+        {game === "towers" && (
+          <TowersGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            round={towers}
+            onStart={startTowers}
+            onPick={pickTowers}
+            onCashout={cashTowers}
+          />
+        )}
         {game === "roadcross" && (
           <RoadCrossGame
             amount={amount}
@@ -629,7 +680,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && !(out.game === "roadcross" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && !(out.game === "roadcross" && out.status === "open") && !(out.game === "towers" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>

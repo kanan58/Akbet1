@@ -15,7 +15,7 @@ import { createRoundSeed, floor2, signRoundProof, verifyRoundProof, type RoundPr
 import { recomputeRoadCross } from "./roadCross.js";
 
 export { createRoundSeed };
-export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch", "tank", "roadcross"] as const;
+export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch", "tank", "roadcross", "towers"] as const;
 export type ArcadeGame = (typeof ARCADE_GAMES)[number];
 export const isArcadeGame = (g: string): g is ArcadeGame => (ARCADE_GAMES as readonly string[]).includes(g);
 
@@ -64,6 +64,7 @@ export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string,
     }
     if (game === "tank") return recomputeTank(seed, roundId, rtp, outcome);
     if (game === "roadcross") return recomputeRoadCross(seed, roundId, rtp, outcome);
+    if (game === "towers") return recomputeTowers(seed, roundId, rtp, outcome);
     // hilo: every dealt card must match its draw index, and every step must be consistent with those cards.
     const cards: Card[] = outcome.cards;
     if (!Array.isArray(cards) || !cards.length) return false;
@@ -494,6 +495,133 @@ export function recomputeTank(seed: string, roundId: string, rtp: number, outcom
     if (end === "clear" && cleared !== TANK_STAGES) return false;
     if ((end === "cashout" || end === "cap") && cleared < 1) return false;
     return outcome.multiplier === tankSettledMultiplier(rtp, end, cleared);
+  } catch {
+    return false;
+  }
+}
+
+// ---------- Towers (8 rows, pick a tile per row, cash out any time) ----------
+// The player climbs a tower of TOWERS_ROWS rows. Every row has `width` tiles and `traps` of them are traps. The player picks ONE tile per
+// row: a safe tile climbs to the next row, a trap ends the round. Difficulty fixes width and traps (easy 4/1, medium 3/1, hard 2/1, expert 3/2).
+// The trap tiles of row k are fixed by the committed seed before the round starts: a partial Fisher-Yates shuffle driven by
+// createRng(seed, roundId, k). Nothing the client sends (not the tile, not the timing) is used to draw anything; the tile only
+// decides whether the player stepped on one of the traps the seed already chose. The row being played is always the next one in order,
+// chosen by the server, never by the client.
+// Paying k cleared rows: multiplier(k) = floor2(rtp / 100 / P(clear k rows)) with P = (safe / width)^k, so every stopping strategy has
+// the same expected return: the configured payout percent (50 - 100).
+export const TOWERS_ROWS = 8;
+export const TOWERS_LEVELS = {
+  easy: { width: 4, traps: 1 },
+  medium: { width: 3, traps: 1 },
+  hard: { width: 2, traps: 1 },
+  expert: { width: 3, traps: 2 },
+} as const;
+export type TowersLevel = keyof typeof TOWERS_LEVELS;
+export const TOWERS_LEVEL_IDS = ["easy", "medium", "hard", "expert"] as const;
+export const isTowersLevel = (x: unknown): x is TowersLevel => typeof x === "string" && (TOWERS_LEVEL_IDS as readonly string[]).includes(x);
+export type TowersEnd = "loss" | "cashout" | "clear" | "cap" | "expired";
+export const TOWERS_ENDS: readonly TowersEnd[] = ["loss", "cashout", "clear", "cap", "expired"];
+
+/** Trap tile indexes (sorted) of one row, derived from the round seed. */
+export function towersTraps(seed: string, roundId: string, level: TowersLevel, row: number): number[] {
+  const { width, traps } = TOWERS_LEVELS[level];
+  const r = createRng(seed, roundId, row);
+  const pool = Array.from({ length: width }, (_, i) => i);
+  for (let i = 0; i < traps; i++) {
+    const j = i + r.int(width - i);
+    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+  }
+  return pool.slice(0, traps).sort((a, b) => a - b);
+}
+/** The whole tower (every row's traps). Only sent to the player once the round is settled. */
+export const towersLayout = (seed: string, roundId: string, level: TowersLevel): number[][] =>
+  Array.from({ length: TOWERS_ROWS }, (_, row) => towersTraps(seed, roundId, level, row));
+
+export const towersSafeChance = (level: TowersLevel): number => {
+  const { width, traps } = TOWERS_LEVELS[level];
+  return (width - traps) / width;
+};
+export function towersClearChance(level: TowersLevel, rows: number): number {
+  let p = 1;
+  for (let i = 0; i < rows; i++) p *= towersSafeChance(level);
+  return p;
+}
+// Multiplier after `rows` cleared rows. 0 before the first one.
+export function towersMultiplier(rtp: number, level: TowersLevel, rows: number): number {
+  if (!Number.isInteger(rows) || rows < 0 || rows > TOWERS_ROWS) throw new RangeError(`rows must be 0 - ${TOWERS_ROWS}`);
+  return rows === 0 ? 0 : floor2(rtp / 100 / towersClearChance(level, rows));
+}
+export const towersLadder = (rtp: number, level: TowersLevel) =>
+  Array.from({ length: TOWERS_ROWS }, (_, i) => ({
+    row: i + 1,
+    clearChance: Math.floor(towersClearChance(level, i + 1) * 1e6) / 1e4,
+    multiplier: towersMultiplier(rtp, level, i + 1),
+  }));
+
+export interface TowersPick { row: number; tile: number; safe: boolean }
+export interface TowersState {
+  seed: string; seedHash: string;
+  level: TowersLevel;
+  stage: number;                               // rows cleared so far
+  picks: TowersPick[];
+  last?: { key: string; payload: unknown };    // result of the latest keyed action (idempotent retries)
+}
+// What the player may see while the round is open: the rows already climbed (with their traps) and the odds of the next row.
+// Never the seed and never the traps of a row that has not been played.
+export function towersOpenView(p: { roundId: string; bet: number; rtp: number; state: TowersState; balance?: string | number }) {
+  const s = p.state;
+  const { width, traps } = TOWERS_LEVELS[s.level];
+  const next = s.stage < TOWERS_ROWS
+    ? { row: s.stage, safeChance: Math.round(towersSafeChance(s.level) * 10000) / 100, multiplier: towersMultiplier(p.rtp, s.level, s.stage + 1) }
+    : null;
+  return {
+    roundId: p.roundId,
+    game: "towers",
+    status: "open",
+    bet: p.bet,
+    level: s.level,
+    width,
+    traps,
+    rows: TOWERS_ROWS,
+    stage: s.stage,
+    multiplier: towersMultiplier(p.rtp, s.level, s.stage),
+    canCashout: s.stage > 0,
+    next,
+    cleared: s.picks.filter((x) => x.safe).map((x) => ({ row: x.row, tile: x.tile, traps: towersTraps(s.seed, p.roundId, s.level, x.row) })),
+    seedHash: s.seedHash,
+    ...(p.balance !== undefined ? { balance: p.balance } : {}),
+  };
+}
+// The multiplier a finished round must have been settled with: 0 after a loss, 1 for a refunded round, else the ladder value.
+export const towersSettledMultiplier = (rtp: number, level: TowersLevel, end: TowersEnd, cleared: number): number =>
+  end === "loss" ? 0 : end === "expired" && cleared === 0 ? 1 : towersMultiplier(rtp, level, cleared);
+
+// outcome = { level, picks, cleared, end, multiplier, layout }. Every pick must be what the seed's traps say, and the layout must be the seed's.
+export function recomputeTowers(seed: string, roundId: string, rtp: number, outcome: any): boolean {
+  try {
+    const level = outcome.level;
+    if (!isTowersLevel(level)) return false;
+    const picks: TowersPick[] = outcome.picks;
+    const end: TowersEnd = outcome.end;
+    if (!Array.isArray(picks) || !TOWERS_ENDS.includes(end) || picks.length > TOWERS_ROWS) return false;
+    const { width } = TOWERS_LEVELS[level];
+    let cleared = 0;
+    for (let i = 0; i < picks.length; i++) {
+      const p = picks[i]!;
+      if (p.row !== i) return false;                                              // rows are played in order, none skipped
+      if (!Number.isInteger(p.tile) || p.tile < 0 || p.tile >= width) return false;
+      const safe = !towersTraps(seed, roundId, level, i).includes(p.tile);
+      if (p.safe !== safe) return false;                                          // the trap is the seed's trap
+      if (safe) cleared++;
+      else if (i !== picks.length - 1) return false;                              // nothing after a loss
+    }
+    const lost = picks.length > 0 && !picks[picks.length - 1]!.safe;
+    if ((end === "loss") !== lost) return false;
+    if (outcome.cleared !== cleared) return false;
+    if (end === "clear" && cleared !== TOWERS_ROWS) return false;
+    if ((end === "cashout" || end === "cap") && cleared < 1) return false;
+    if (JSON.stringify(outcome.layout) !== JSON.stringify(towersLayout(seed, roundId, level))) return false;
+    return outcome.multiplier === towersSettledMultiplier(rtp, level, end, cleared);
   } catch {
     return false;
   }
