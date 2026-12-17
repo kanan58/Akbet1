@@ -36,3 +36,5 @@
   .gt-main, .gt-play, .gt-media img { transition: none; }
   .gt-media:not(.ready)::before, .gt-badge { animation: none; }
 }
+.gt-logo { position: absolute; inset: 0; display: block; }
+.gt-logo svg { display: block; width: 100%; height: 100%; }
