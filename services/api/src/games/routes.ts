@@ -7,6 +7,8 @@ import * as A from "./arcade.js";
 import * as AG from "./arcadePlay.js";
 import * as RC from "./roadCross.js";
 import * as RP from "./roadCrossPlay.js";
+import * as BL from "./balloon.js";
+import * as BP from "./balloonPlay.js";
 import * as PG from "./pokerPlay.js";
 import { isPokerGame, minRtp } from "./poker.js";
 import { cached } from "../cache.js";
@@ -282,6 +284,26 @@ gamesRouter.post("/roadcross/cashout", async (req, res) => {
   res.json(await RP.roadCashout(uid(req), b.roundId, b.idempotencyKey));
 });
 
+// Balloon (Pump): pick a risk level, start, then pump one at a time or cash out. The server decides every pump from the round seed.
+// Kill switch: DISABLED_GAMES="balloon".
+gamesRouter.get("/balloon/config", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("balloon");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ risks: BL.BALLOON_RISKS, maxPumps: Object.fromEntries(BL.BALLOON_RISKS.map((r) => [r, BL.balloonMaxPumps(r)])), ladders: BL.balloonLadders(rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/balloon/start", async (req, res) => {
+  const b = z.object({ amount, risk: z.enum(BL.BALLOON_RISKS), idempotencyKey: idem }).parse(req.body);
+  res.json(await BP.balloonStart(uid(req), b.amount, b.risk, b.idempotencyKey));
+});
+gamesRouter.post("/balloon/pump", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await BP.balloonPump(uid(req), b.roundId, b.idempotencyKey));
+});
+gamesRouter.post("/balloon/cashout", async (req, res) => {
+  const b = roundId.extend({ idempotencyKey: idem }).parse(req.body);
+  res.json(await BP.balloonCashout(uid(req), b.roundId, b.idempotencyKey));
+});
+
 // ---------------------------------------------------------------------------------------------
 // House-Banked Poker: deal, then one decision. The path segment is the game id, so DISABLED_GAMES="pai_gow_poker" works.
 // ---------------------------------------------------------------------------------------------
@@ -315,7 +337,7 @@ gamesRouter.post("/pai_gow_poker/house-way", async (req, res) => {
   res.json(await PG.paiGowHouseWay(uid(req), b.roundId, b.idempotencyKey));
 });
 
-// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / roadcross / poker round from its revealed seed and checks the HMAC proof.
+// Re-derives a finished mines / limbo / hilo / rps / keno / scratch / tank / roadcross / balloon / poker round from its revealed seed and checks the HMAC proof.
 gamesRouter.get("/verify/:roundId", async (req, res) => {
   const { roundId: id } = z.object({ roundId: z.string().uuid() }).parse(req.params);
   res.json(await AG.verifyArcadeRound(uid(req), id));
