@@ -1,5 +1,11 @@
-// Road Cross logo: an original chicken-crossing-the-road mark drawn as inline SVG (no image files to download).
-// "tile" fills a lobby tile (6:5); "mark" is the small round badge used in the game header.
+"use client";
+import { useState } from "react";
+
+// Road Cross logo: the supplied badge artwork (small WebP files in /public/images/roadcross, kept out of /images/games on purpose:
+// test/game-assets.test.ts locks that folder to the 12 original games). If the picture cannot load, an original inline-SVG
+// chicken-and-cars mark is drawn instead, so the tile is never empty.
+const LOGO = "/images/roadcross/logo.webp?v=1";
+const LOGO_SM = "/images/roadcross/logo-sm.webp?v=1";
 
 function Chick({ x, y, s }: { x: number; y: number; s: number }) {
   return (
@@ -29,7 +35,7 @@ function Car({ x, y, color }: { x: number; y: number; color: string }) {
   );
 }
 
-export default function RoadCrossLogo({ variant = "tile", size, className }: { variant?: "tile" | "mark"; size?: number; className?: string }) {
+function FallbackArt({ variant = "tile", size, className }: { variant?: "tile" | "mark"; size?: number; className?: string }) {
   if (variant === "mark") {
     const px = size ?? 24;
     return (
@@ -64,4 +70,14 @@ export default function RoadCrossLogo({ variant = "tile", size, className }: { v
       <text x="138" y="23" textAnchor="middle" fontFamily="system-ui, sans-serif" fontWeight="900" fontSize="15" fill="#3b2a00">x20</text>
     </svg>
   );
+}
+
+export default function RoadCrossLogo({ variant = "tile", size, className }: { variant?: "tile" | "mark"; size?: number; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <FallbackArt variant={variant} size={size} className={className} />;
+  if (variant === "mark") {
+    const px = size ?? 24;
+    return <img className={className} src={LOGO_SM} width={px} height={px} alt="Road Cross" decoding="async" style={{ borderRadius: "50%", display: "block" }} onError={() => setFailed(true)} />;
+  }
+  return <img className={className} src={LOGO} width={176} height={176} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
