@@ -123,6 +123,7 @@ export default function TowersGame({ amount, busy, disabled, lang, lastOut, roun
 
   return (
     <div className={`tw${shake ? " tw-shake" : ""}`}>
+      {!open && <img className="tw-logo" src="/images/towers/logo.webp" alt="Towers: climb and win" width={84} height={100} decoding="async" />}
       <div className="tw-top">
         <div className="tw-stat"><b>{t.mult}</b><span>{open ? `${mult}x` : res ? `${mult}x` : "—"}</span></div>
         <div className="tw-stat"><b>{t.row}</b><span>{stage}/{ROWS}</span></div>
