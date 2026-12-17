@@ -403,7 +403,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "scratch") return o.win ? `3 × ${o.multiplier}x` : "";
     if (o.game === "tank") return `${l.stagesLbl}: ${o.stages ?? 0}/15`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
-    if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? " · 5x MULTI HOT" : ""}`;
+    if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? ` · ${Number(o.hotMultiplier) || 5}x MULTI HOT` : ""}`;
     return "";
   };
 

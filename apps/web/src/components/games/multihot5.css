@@ -1,5 +1,5 @@
 /* Multi Hot 5 – pure CSS reels. No images, no libraries. */
-.mh5x-board { position: relative; display: grid; grid-template-columns: 1fr 84px; gap: 10px; margin: 8px 0 10px; }
+.mh5x-board { position: relative; display: grid; grid-template-columns: 1fr; gap: 10px; margin: 8px 0 10px; }
 .mh5x-reels {
   position: relative;
   display: grid;
@@ -77,7 +77,6 @@
 .mh5x-spin { min-height: 54px; font-size: 18px; font-weight: 900; letter-spacing: 0.04em; }
 
 @media (max-width: 380px) {
-  .mh5x-board { grid-template-columns: 1fr 70px; gap: 8px; }
   .mh5x-hot-num { font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -85,3 +84,32 @@
   .mh5x-strip.drop, .mh5x-cell.win, .mh5x-hot.on, .mh5x-result { animation: none; }
   .mh5x-lines polyline { animation: none; stroke-dashoffset: 0; }
 }
+
+/* ---- arcade cabinet (dark slate + gold), multiplier bar, payline badges, recent pills, auto-spin ---- */
+.mh5x-cab { position: relative; padding: 10px 10px 12px; margin: 8px 0 10px; border-radius: 20px; border: 2px solid #f5b301;
+  background: radial-gradient(120% 80% at 50% 0%, #26304a 0%, #141a2b 55%, #0b0f1c 100%);
+  box-shadow: 0 0 0 3px #3b2a05, 0 10px 28px rgba(0,0,0,.45), inset 0 0 22px rgba(245,179,1,.12); }
+.mh5x-cab .mh5x-board { margin: 6px 0 8px; }
+.mh5x-marquee { text-align: center; font-weight: 900; letter-spacing: .14em; font-size: 15px; color: #ffd24a; text-shadow: 0 0 10px rgba(245,179,1,.7), 0 1px 0 #6b4700; }
+.mh5x-marquee span { color: #ff5a4d; font-size: 12px; margin: 0 6px; animation: mh5x-blink 1.2s ease-in-out infinite; }
+.mh5x-cab .mh5x-reels { background: #070a14; border-color: #f5b301; box-shadow: inset 0 0 14px rgba(0,0,0,.8); }
+.mh5x-cab .mh5x-reel { background: linear-gradient(180deg, #e7dfc6 0%, #fffdf4 50%, #e7dfc6 100%); border-color: #8a6a1a; }
+.mh5x-cab .mh5x-cell.win { background: #fff2b8; box-shadow: inset 0 0 0 2px #f5b301, 0 0 12px rgba(245,179,1,.8); }
+.mh5x-lines5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
+.mh5x-ln { text-align: center; padding: 3px 0; border-radius: 8px; font-size: 10px; font-weight: 800; color: #64748b; background: #0d1322; border: 1px solid #243049; white-space: nowrap; overflow: hidden; }
+.mh5x-ln.hit { color: #1a1200; background: linear-gradient(180deg, #ffe58a, #f5b301); border-color: #fff0b0; box-shadow: 0 0 10px rgba(245,179,1,.8); }
+.mh5x-mbar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.mh5x-mcell { text-align: center; padding: 9px 0; border-radius: 12px; font-weight: 900; font-size: 18px; color: #7b8aa6; background: linear-gradient(180deg, #1a2238, #0d1322); border: 1px solid #2c3a58; transition: transform .12s, color .12s; }
+.mh5x-mcell.on { color: #fde68a; border-color: #f5b301; background: #2a2a12; }
+.mh5x-mcell.lock { color: #1a1200; border-color: #fff0b0; background: linear-gradient(180deg, #ffe58a, #f5b301); box-shadow: 0 0 14px rgba(245,179,1,.7); transform: scale(1.06); }
+.mh5x-mcell.lock.boost { animation: mh5x-boost .5s ease-in-out 3; box-shadow: 0 0 22px rgba(255,200,60,1); }
+.mh5x-hist { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 6px 0 0; padding: 2px 1px; }
+.mh5x-hist::-webkit-scrollbar { display: none; }
+.mh5x-pill { flex: 0 0 auto; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; border: 1px solid #2c3a58; background: #101828; color: #7b8aa6; }
+.mh5x-pill i { font-style: normal; margin-left: 5px; padding: 0 5px; border-radius: 6px; background: #3b2a05; color: #fde68a; font-size: 10px; }
+.mh5x-pill.win { background: linear-gradient(180deg, #ffe58a, #f1b21b); color: #3b2500; border-color: #fff0b0; }
+.mh5x-pill.push { color: #67e8f9; border-color: #0e7490; }
+@keyframes mh5x-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes mh5x-boost { 0%, 100% { transform: scale(1.06); } 50% { transform: scale(1.18); } }
+@media (max-width: 359px) { .mh5x-ln { font-size: 9px; } .mh5x-mcell { font-size: 15px; padding: 7px 0; } .mh5x-marquee { font-size: 13px; } }
+@media (prefers-reduced-motion: reduce) { .mh5x-marquee span, .mh5x-mcell.lock.boost { animation: none; } }
