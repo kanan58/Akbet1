@@ -5,6 +5,7 @@ import { SfxToggle, useSfx } from "./sfx";
 import { buzz, calm, floor2, money } from "./zxkit";
 import { api, API_CONFIGURED } from "../../lib/firebase";
 import * as fx from "./roadCrossSfx";
+import RoadCrossLogo from "./RoadCrossLogo";
 import "./roadCross.css";
 
 // Road Cross ("Chicken Cross"): a CSS lane strip, no images and no audio files. EVERY lane is decided by the server (fixed odds,
@@ -193,7 +194,7 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
   return (
     <div className="rc">
       <div className="rc-head">
-        <span className="rc-title">🐔 {tx.title}</span>
+        <span className="rc-title"><RoadCrossLogo variant="mark" size={26} /> {tx.title}</span>
         <span className="rc-live" data-zero={open && mult > 0 ? "0" : "1"} aria-live="polite">{open && mult > 0 ? `${mult.toFixed(2)}x` : "—"}</span>
         <SfxToggle muted={muted} onToggle={toggle} lang={lang} />
       </div>
