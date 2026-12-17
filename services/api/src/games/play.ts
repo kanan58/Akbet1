@@ -7,6 +7,7 @@ import { assertCanPlay } from "../rg/rg.js";
 import { money, tx, settings, checkBet, debit, credit, refundVoidedBet, balanceOf, findIdempotent, lockOpenRound, finish, lockWallet } from "./core.js";
 import { hiloResume, hiloExpire, tankResume, tankExpire } from "./arcadePlay.js";
 import { roadResume, roadExpire } from "./roadCrossPlay.js";
+import { balloonResume, balloonExpire } from "./balloonPlay.js";
 import { pokerOpenView, pokerExpire } from "./pokerPlay.js";
 import { isPokerGame } from "./poker.js";
 import { minesLayout } from "./arcade.js";
@@ -412,6 +413,8 @@ export async function activeRounds(userId: string) {
       out.push(tankResume(r));
     } else if (r.game_id === "roadcross") {
       out.push(roadResume(r));
+    } else if (r.game_id === "balloon") {
+      out.push(balloonResume(r));
     } else if (isPokerGame(r.game_id)) {
       out.push(pokerOpenView({ roundId: r.id, game: r.game_id, rtp: Number(r.rtp_used), state: r.state }));
     }
@@ -453,7 +456,7 @@ export async function recentHistory(userId: string, limit = 20) {
  * Safe to run often and from several servers at once: each round is locked and skipped if another worker has it.
  */
 export async function expireStaleRounds(hours = 24, batch = 200) {
-  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0, tankCashedOut: 0, tankRefunded: 0, roadCashedOut: 0, roadRefunded: 0, pokerSettled: 0 };
+  const out = { closed: 0, crashLost: 0, minesCashedOut: 0, minesRefunded: 0, hiloCashedOut: 0, hiloRefunded: 0, tankCashedOut: 0, tankRefunded: 0, roadCashedOut: 0, roadRefunded: 0, balloonCashedOut: 0, balloonRefunded: 0, pokerSettled: 0 };
   const stale = await pool.query(
     `select id from game_rounds
      where status = 'open' and created_at < now() - ($1::numeric * interval '1 hour')
@@ -495,6 +498,9 @@ export async function expireStaleRounds(hours = 24, batch = 200) {
       } else if (r.game_id === "roadcross") {
         if ((await roadExpire(c, r)) === "cashedOut") out.roadCashedOut++;
         else out.roadRefunded++;
+      } else if (r.game_id === "balloon") {
+        if ((await balloonExpire(c, r)) === "cashedOut") out.balloonCashedOut++;
+        else out.balloonRefunded++;
       } else if (isPokerGame(r.game_id)) {
         await pokerExpire(c, r);
         out.pokerSettled++;
