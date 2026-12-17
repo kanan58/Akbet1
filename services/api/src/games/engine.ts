@@ -219,8 +219,9 @@ export function placeMines(m: number): number[] {
   return t.slice(0, m);
 }
 
-// ---------- Multi Hot 5: 3x3 grid, 5 paylines, 5x Multi Hot multiplier ----------
-export const MULTI_HOT_SYMBOLS = ["lemon", "cherry", "blueberry", "grapes", "orange", "bar"] as const;
+// ---------- Multi Hot 5: 3x3 grid, 5 paylines, bottom multiplier bar (1x-5x) ----------
+// Symbols: lemon (stake back), cherry, plum, bell, grapes, BAR and the lucky 777 ("seven").
+export const MULTI_HOT_SYMBOLS = ["lemon", "cherry", "plum", "bell", "grapes", "bar", "seven"] as const;
 export type MultiHotSymbol = (typeof MULTI_HOT_SYMBOLS)[number];
 
 export const MULTI_HOT_LINES: readonly [number, number, number][] = [
@@ -234,26 +235,37 @@ export const MULTI_HOT_LINES: readonly [number, number, number][] = [
 const MH_REEL: ReadonlyArray<{ s: MultiHotSymbol; w: number; base: number; fixedPush?: boolean }> = [
   { s: "lemon", w: 28, base: 1.0, fixedPush: true }, // 1.00x base break-even push on single line
   { s: "cherry", w: 24, base: 2.5 },
-  { s: "blueberry", w: 20, base: 4.0 },
-  { s: "orange", w: 14, base: 7.5 },
-  { s: "grapes", w: 10, base: 15.0 },
-  { s: "bar", w: 4, base: 50.0 },
+  { s: "plum", w: 20, base: 4.0 },
+  { s: "bell", w: 14, base: 7.5 },
+  { s: "grapes", w: 9, base: 15.0 },
+  { s: "bar", w: 3, base: 40.0 },
+  { s: "seven", w: 2, base: 75.0 },
 ];
 const MH_TOTAL_WEIGHT = MH_REEL.reduce((a, r) => a + r.w, 0); // 100
-const MH_HOT_NUM = 1;
-const MH_HOT_DEN = 10; // 10% chance of 5x Multi Hot -> E[hotFactor] = 0.9*1 + 0.1*5 = 1.4
-const MH_HOT_EV_FACTOR = 1.4;
-const MH_LEMON_EV = 5 * Math.pow(28 / MH_TOTAL_WEIGHT, 3) * 1.0 * MH_HOT_EV_FACTOR; // 0.153664
+
+/** The bottom multiplier bar. One value is rolled for every spin (independent of the reels) and multiplies line wins only. */
+export const MULTI_HOT_BAR: ReadonlyArray<{ m: number; w: number }> = [
+  { m: 1, w: 76 }, { m: 2, w: 14 }, { m: 3, w: 6 }, { m: 4, w: 3 }, { m: 5, w: 1 },
+];
+const MH_BAR_TOTAL = MULTI_HOT_BAR.reduce((a, r) => a + r.w, 0); // 100
+/** Expected value of the bar: E[m] = 1.39. The paytable is scaled so that RTP stays exact with this boost included. */
+export const MULTI_HOT_BAR_EV = MULTI_HOT_BAR.reduce((a, r) => a + r.m * r.w, 0) / MH_BAR_TOTAL;
+const MH_LEMON_EV = 5 * Math.pow(28 / MH_TOTAL_WEIGHT, 3) * 1.0 * MULTI_HOT_BAR_EV;
 const MH_OTHER_BASE_EV = MH_REEL.filter((r) => !r.fixedPush)
   .reduce((s, r) => s + 5 * Math.pow(r.w / MH_TOTAL_WEIGHT, 3) * r.base, 0);
 
 export function multiHotTable(rtp: number): Record<MultiHotSymbol, number> {
-  const k = Math.max(0, (rtp / 100 - MH_LEMON_EV) / (MH_HOT_EV_FACTOR * MH_OTHER_BASE_EV));
+  const k = Math.max(0, (rtp / 100 - MH_LEMON_EV) / (MULTI_HOT_BAR_EV * MH_OTHER_BASE_EV));
   const out = {} as Record<MultiHotSymbol, number>;
   for (const item of MH_REEL) {
     out[item.s] = item.fixedPush ? 1.0 : floor2(item.base * k);
   }
   return out;
+}
+
+/** Exact expected return (as a fraction of the stake) of the paytable for a given rtp setting, before cent rounding of line wins. */
+export function multiHotExpectedReturn(table: Record<MultiHotSymbol, number>): number {
+  return MH_REEL.reduce((s, r) => s + 5 * Math.pow(r.w / MH_TOTAL_WEIGHT, 3) * table[r.s], 0) * MULTI_HOT_BAR_EV;
 }
 
 function drawMultiHotSymbol(): MultiHotSymbol {
@@ -265,12 +277,21 @@ function drawMultiHotSymbol(): MultiHotSymbol {
   return "lemon";
 }
 
+function drawMultiHotBar(): number {
+  let roll = randomInt(0, MH_BAR_TOTAL);
+  for (const item of MULTI_HOT_BAR) {
+    if (roll < item.w) return item.m;
+    roll -= item.w;
+  }
+  return 1;
+}
+
 export function multiHot5(rtp: number) {
   const table = multiHotTable(rtp);
   const flat: MultiHotSymbol[] = Array.from({ length: 9 }, drawMultiHotSymbol);
   const grid: MultiHotSymbol[][] = [flat.slice(0, 3), flat.slice(3, 6), flat.slice(6, 9)];
-  const multiHot = randomInt(0, MH_HOT_DEN) < MH_HOT_NUM;
-  const hotMultiplier = multiHot ? 5 : 1;
+  const multiplierRoll = drawMultiHotBar();                  // 1..5, shown on the bar every spin
+  const hotMultiplier = multiplierRoll;                      // applied to every winning line of this spin
 
   const lines: Array<{
     lineIndex: number;
@@ -291,13 +312,16 @@ export function multiHot5(rtp: number) {
     }
   });
 
+  const won = lines.length > 0;
   return {
     multiplier: totalMult,
     detail: {
+      ver: 2,
       grid,
       lines,
-      multiHot: lines.length > 0 && multiHot,
-      hotMultiplier: lines.length > 0 && multiHot ? 5 : 1,
+      multiplierRoll,                                        // what the bar landed on (also on losing spins)
+      multiHot: won && multiplierRoll > 1,                   // the bar boosted an actual win
+      hotMultiplier: won ? multiplierRoll : 1,               // factor really applied to the payout
       paytable: table,
     },
   };
