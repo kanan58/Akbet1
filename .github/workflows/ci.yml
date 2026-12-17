@@ -78,6 +78,8 @@ jobs:
       - run: npm run test:tank
       - run: npm run test:roadcross
         if: ${{ !cancelled() }}
+      - run: npm run test:balloon
+        if: ${{ !cancelled() }}
       - run: npm run test:crashlive
         if: ${{ !cancelled() }}
       - run: npm run test:games
