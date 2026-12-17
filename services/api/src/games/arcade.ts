@@ -13,9 +13,10 @@
 import { createRng } from "./fair.js";
 import { createRoundSeed, floor2, signRoundProof, verifyRoundProof, type RoundProof } from "./engine.js";
 import { recomputeRoadCross } from "./roadCross.js";
+import { recomputeBalloon } from "./balloon.js";
 
 export { createRoundSeed };
-export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch", "tank", "roadcross"] as const;
+export const ARCADE_GAMES = ["limbo", "hilo", "rps", "keno", "scratch", "tank", "roadcross", "balloon"] as const;
 export type ArcadeGame = (typeof ARCADE_GAMES)[number];
 export const isArcadeGame = (g: string): g is ArcadeGame => (ARCADE_GAMES as readonly string[]).includes(g);
 
@@ -64,6 +65,7 @@ export function recomputeArcade(game: ArcadeGame, seed: string, roundId: string,
     }
     if (game === "tank") return recomputeTank(seed, roundId, rtp, outcome);
     if (game === "roadcross") return recomputeRoadCross(seed, roundId, rtp, outcome);
+    if (game === "balloon") return recomputeBalloon(seed, roundId, rtp, outcome);
     // hilo: every dealt card must match its draw index, and every step must be consistent with those cards.
     const cards: Card[] = outcome.cards;
     if (!Array.isArray(cards) || !cards.length) return false;
