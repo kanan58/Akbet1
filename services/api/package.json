@@ -20,6 +20,7 @@
     "test:plinko": "node --experimental-strip-types --disable-warning=ExperimentalWarning sim/plinko-test.ts",
     "test:tank": "tsx sim/tank-test.ts",
     "test:roadcross": "tsx sim/roadcross-test.ts",
+    "test:balloon": "tsx sim/balloon-test.ts",
     "test:arcade:db": "tsx sim/arcade-db-test.ts",
     "test:poker-house": "tsx sim/poker-house-test.ts",
     "test:poker-house:db": "tsx sim/poker-house-db-test.ts",
