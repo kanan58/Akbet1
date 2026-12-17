@@ -42,6 +42,7 @@ const ScratchGame = dynamic(() => import("./ScratchGame"), { ssr: false, loading
 const ThreeCardPokerGame = dynamic(() => import("./ThreeCardPokerGame"), { ssr: false, loading: GameLoading });
 const PaiGowPokerGame = dynamic(() => import("./PaiGowPokerGame"), { ssr: false, loading: GameLoading });
 const TankGame = dynamic(() => import("./TankGame"), { ssr: false, loading: GameLoading });
+const RoadCrossGame = dynamic(() => import("./RoadCrossGame"), { ssr: false, loading: GameLoading });
 const RequestCoinsModal = dynamic(() => import("../RequestCoinsModal"), { ssr: false });
 
 const GAMES = [
@@ -58,6 +59,7 @@ const GAMES = [
   ["keno", "🎱"],
   ["scratch", "🎟️"],
   ["tank", "🛡️"],
+  ["roadcross", "🐔"],
   ["three_card_poker", "♠️"],
   ["pai_gow_poker", "🎴"],
 ] as const;
@@ -77,7 +79,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "Cashed out", crashed: "Crashed at", boom: "Boom! You hit a mine", safe: "Safe!", cleared: "All safe tiles found!",
     opened: "opened", details: "Round proof & details", loadBal: "Could not load your balance",
     noHistory: "No completed rounds yet.", seedHash: "Seed Hash", seed: "Revealed Seed", hmac: "HMAC", rtp: "RTP Used",
-    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits", stagesLbl: "Stages cleared",
+    coinsLabel: "coins", allGames: "All games", cards: "Cards", winsLbl: "Wins", hitsLbl: "Hits", stagesLbl: "Stages cleared", lanesLbl: "Lanes crossed",
   },
   am: {
     noApi: "የAPI አድራሻው ባዶ ነው ወይም localhost ላይ ነው። NEXT_PUBLIC_API_URL አስገብተው እንደገና ያስጀምሩ።",
@@ -87,7 +89,7 @@ const L: Record<"en" | "am", Record<string, string>> = {
     cashed: "ተቀብለዋል", crashed: "የተከሰከሰው በ", boom: "ፈንጂ ነካችሁ!", safe: "ደህና!", cleared: "ሁሉም ደህና ሳጥኖች ተገኝተዋል!",
     opened: "ተከፍቷል", details: "የዙር ማረጋገጫ እና ዝርዝር", loadBal: "ቀሪ ሂሳብዎን መጫን አልተቻለም",
     noHistory: "እስካሁን የተጠናቀቁ ዙሮች የሉም።", seedHash: "የዘር ሃሽ", seed: "የተገለጠ ዘር", hmac: "HMAC", rtp: "ጥቅም ላይ የዋለ RTP",
-    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል", stagesLbl: "የተጠናቀቁ ደረጃዎች",
+    coinsLabel: "ሳንቲም", allGames: "ሁሉም ጨዋታዎች", cards: "ካርዶች", winsLbl: "ድሎች", hitsLbl: "ትክክል", stagesLbl: "የተጠናቀቁ ደረጃዎች", lanesLbl: "የተሻገሩ መስመሮች",
   },
 };
 
@@ -106,6 +108,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const [hilo, setHilo] = useState<any>(null);          // open Hi-Lo round (server view) or null
   const [resume, setResume] = useState<any>(null);      // open poker hand from /games/active
   const [tank, setTank] = useState<any>(null);          // open Tank round (server view) or null
+  const [road, setRoad] = useState<any>(null);          // open Road Cross round (server view) or null
   const [crashInfo, setCrashInfo] = useState<{ roundId: string; startedAt: number; growth: number; offset: number; seedHash?: string } | null>(null);
   const [out, setOut] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -137,6 +140,9 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       setCrashInfo(null);
     } else if (r.game === "tank") {
       setTank(r);
+      setCrashInfo(null);
+    } else if (r.game === "roadcross") {
+      setRoad(r);
       setCrashInfo(null);
     } else {
       setCrashInfo({ roundId: r.roundId, startedAt: r.startedAt, growth: r.growth, offset: r.now - Date.now(), seedHash: r.seedHash });
@@ -350,6 +356,41 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     return r;
   };
 
+  // Road Cross: the server decides every lane. One lane keeps ONE idempotency key until the server answers, so a lost reply
+  // followed by a retry can never cross two lanes. Starting keeps one key per (stake, risk) until the round exists.
+  const roadKey = useRef({ id: "", key: "" });
+  const roadKeyFor = (id: string) => {
+    if (roadKey.current.id !== id) roadKey.current = { id, key: newKey() };
+    return roadKey.current.key;
+  };
+  const finishRoad = (r: any) => {
+    if (r.status === "open") { setRoad(r); setRound(r.roundId); return; }
+    setRoad(null);
+    setRound("");
+    loadHistory();
+  };
+  const syncRoad = () => api("/games/active").then((rounds: any[]) => {
+    const r = rounds.find((x) => x.game === "roadcross");
+    if (r) { setRoad(r); setRound(r.roundId); } else { setRoad(null); setRound(""); }
+  }).catch(() => {});
+  const startRoad = async (risk: string) => {
+    if (!validBet()) return;
+    const key = roadKeyFor(`start:${amount}:${risk}`);
+    const r = await run(() => post("/games/roadcross/start", { amount, risk, idempotencyKey: key }));
+    if (r?.roundId) { roadKey.current = { id: "", key: "" }; finishRoad(r); } else syncRoad();
+    return r;
+  };
+  const advanceRoad = async () => {
+    const r = await run(() => post("/games/roadcross/advance", { roundId: round, idempotencyKey: roadKeyFor(`${round}:${road?.lane ?? 0}`) }));
+    if (r?.roundId) finishRoad(r); else syncRoad();
+    return r;
+  };
+  const cashRoad = async () => {
+    const r = await run(() => post("/games/roadcross/cashout", { roundId: round, idempotencyKey: roadKeyFor(`${round}:cash`) }));
+    if (r?.roundId) finishRoad(r); else syncRoad();
+    return r;
+  };
+
   const choose = (g: string) => {
     if (busy) return;
     setGame(g);
@@ -361,10 +402,11 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     setMinesInfo(null);
     setHilo(null);
     setTank(null);
+    setRoad(null);
     setCrashInfo(null);
     idemKeyRef.current = newKey();
     setResume(null);
-    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank" || g === "three_card_poker" || g === "pai_gow_poker")) {
+    if (API_CONFIGURED && (g === "crash" || g === "mines" || g === "hilo" || g === "tank" || g === "roadcross" || g === "three_card_poker" || g === "pai_gow_poker")) {
       api("/games/active").then((rounds: any[]) => {
         const r = rounds.find((x) => x.game === g);
         if (r && gameRef.current === g) applyRound(r);
@@ -378,6 +420,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (!o) return "";
     if (o.game === "hilo" && o.status === "open") return `🃏 ${o.wins} · ${o.multiplier}x`;
     if (o.game === "tank" && o.status === "open") return `🛡️ ${o.stage}/${o.stages} · ${o.multiplier}x`;
+    if (o.game === "roadcross" && o.status === "open") return `🐔 ${o.lane}/${o.lanes} · ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === false) return l.boom;
     if (o.game === "mines" && o.safe === true && o.payout === undefined) return `${l.safe} ${o.picks} ${l.opened}, ${o.multiplier}x`;
     if (o.game === "mines" && o.safe === true) return `${l.cleared} ${fmt(o.payout)} (${o.multiplier}x)`;
@@ -402,6 +445,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "keno") return `${l.hitsLbl}: ${o.hitCount ?? 0}/${Array.isArray(o.picks) ? o.picks.length : 0}`;
     if (o.game === "scratch") return o.win ? `3 × ${o.multiplier}x` : "";
     if (o.game === "tank") return `${l.stagesLbl}: ${o.stages ?? 0}/15`;
+    if (o.game === "roadcross") return `${l.lanesLbl}: ${o.cleared ?? 0}/20`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? ` · ${Number(o.hotMultiplier) || 5}x MULTI HOT` : ""}`;
     return "";
@@ -442,7 +486,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       </div>
 
       <div className="card">
-        {game !== "multi-hot-5" && game !== "crash" && (
+        {game !== "multi-hot-5" && game !== "crash" && game !== "roadcross" && (
           <>
             <p className="muted" style={{ marginTop: 0 }}>{game === "dice" ? "1 · " : ""}{t("bet")}</p>
             <BetChips presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
@@ -535,6 +579,21 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
             onCashout={cashTank}
           />
         )}
+        {game === "roadcross" && (
+          <RoadCrossGame
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            round={road}
+            onStart={startRoad}
+            onAdvance={advanceRoad}
+            onCashout={cashRoad}
+            balance={bal}
+            onSelectStake={setStake}
+          />
+        )}
         {game === "mines" && (
           <MinesGame
             amount={amount}
@@ -570,7 +629,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && !(out.game === "roadcross" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>

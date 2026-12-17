@@ -468,7 +468,7 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   const r = q.rows[0];
   const isMines = r.game_id === "mines";
   if (!isMines && !isPokerGame(r.game_id) && !A.isArcadeGame(r.game_id)) {
-    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, tank, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
+    throw new HttpError(400, "Server-side verification covers mines, limbo, hilo, rps, keno, scratch, tank, roadcross, three_card_poker and pai_gow_poker. Other games return their proof in the round response.");
   }
   if (r.status === "open" || !r.round_proof) throw new HttpError(400, "The seed is revealed when the round finishes");
   const proof = r.round_proof as E.RoundProof;
@@ -502,7 +502,7 @@ export async function verifyArcadeRound(userId: string, roundId: string) {
   }
   // Tank: the stored multiplier must be the one in the signed outcome (recomputed above from the seed and rtp) and the payout can
   // never exceed bet x multiplier (the published max win may lower it; a refunded round pays the stake back).
-  if (r.game_id === "tank") {
+  if (r.game_id === "tank" || r.game_id === "roadcross") {
     const m = Number(r.result?.multiplier);
     payoutConsistent = Math.abs(Number(r.multiplier) - m) < 1e-9 && Number(r.payout) <= money(Number(r.bet) * m) + 0.005;
   }

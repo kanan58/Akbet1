@@ -6,7 +6,7 @@ import "./zx.css";
 type Lang = "en" | "am";
 
 // Games whose finished rounds can be checked with GET /games/verify/:roundId.
-export const canVerify = (game: unknown): boolean => game === "mines" || game === "limbo" || game === "hilo" || game === "rps" || game === "keno" || game === "scratch" || game === "tank" || game === "three_card_poker" || game === "pai_gow_poker";
+export const canVerify = (game: unknown): boolean => game === "mines" || game === "limbo" || game === "hilo" || game === "rps" || game === "keno" || game === "scratch" || game === "tank" || game === "roadcross" || game === "three_card_poker" || game === "pai_gow_poker";
 
 const TEXT = {
   en: {
