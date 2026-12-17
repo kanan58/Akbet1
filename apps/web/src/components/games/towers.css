@@ -36,3 +36,5 @@
 @keyframes tws{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 @media (prefers-reduced-motion:reduce){.tw-tile.tw-live,.tw-shake{animation:none}}
 @media (max-width:340px){.tw-tile{min-height:34px}.tw-m{font-size:10px}}
+.tw-logo{display:block;margin:0 auto;height:84px;width:auto;filter:drop-shadow(0 2px 8px #000a)}
+@media (max-height:600px){.tw-logo{height:56px}}

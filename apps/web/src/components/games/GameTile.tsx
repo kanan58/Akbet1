@@ -49,6 +49,8 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
             onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
           />
+        ) : id === "towers" ? (
+          <span className="gt-logo"><img src="/images/towers/logo.webp" alt="" width={126} height={150} loading={priority ? "eager" : "lazy"} decoding="async" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>
         ) : id === "roadcross" ? (
           <span className="gt-logo"><RoadCrossLogo /></span>
         ) : (
