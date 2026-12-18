@@ -18,6 +18,7 @@ import { agentRouter as newAgentRouter } from "./routes/agent.js";
 import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
+import { supportCustomerRouter, supportStaffRouter } from "./support/routes.js";
 import { profileRouter } from "./routes/profile.js";
 import { vipMeRouter, vipAdminRouter } from "./vip/routes.js";
 import { expireStaleRounds } from "./games/play.js";
@@ -107,6 +108,7 @@ app.use((req, res, next) => {
 // Telegram bot webhook: protected by TELEGRAM_WEBHOOK_SECRET. Before the per-IP limiter (all updates come from Telegram's
 // few IPs), before App Check and before authenticate (Telegram sends neither).
 app.use("/telegram", telegramWebhookRouter);
+app.use("/api/telegram", telegramWebhookRouter);   // same handler, same secret_token check, for /api/telegram/webhook
 
 const STAGING_NO_LIMITS = process.env.DISABLE_RATE_LIMITS === "true";   // load tests on a STAGING copy only. never in production
 app.use(rateLimit({ windowMs: 60_000, limit: 200, skip: () => STAGING_NO_LIMITS }));   // per IP
@@ -200,6 +202,9 @@ app.post("/admin/freeze", staffNetwork, requireRole("super_admin", "sub_admin"),
 });
 
 app.use("/pay", perUser(60), payRouter);
+// Support chat (deposit / withdrawal help). Tickets and messages only: nothing here can change a balance.
+app.use("/support/my", perUser(60), requireRole("customer"), supportCustomerRouter);
+app.use("/support/staff", staffNetwork, perUser(120), requireRole("agent", "sub_admin", "super_admin"), supportStaffRouter);
 // The old /customer/deposits and /customer/withdrawals routes are removed on purpose: they skipped the turnover rule,
 // withdrawal limits, PIN, wallet lock and payout checks. All money movement goes through /pay (the audited path).
 app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);
@@ -233,7 +238,7 @@ app.use(errorHandler);
 const port = Number(process.env.PORT) || 8080;
 const server = app.listen(port, "0.0.0.0", () => {
   console.log(JSON.stringify({ severity: "INFO", message: `AKbet API listening on 0.0.0.0:${port}` }));
-  void ensureTelegramWebhook();   // registers the Telegram webhook with this server's public address on every start
+  ensureTelegramWebhook().catch(() => undefined);   // registers the Telegram webhook with this server's public address on every start
 });
 
 // Close rounds a player abandoned (Mines/Crash). Set ROUND_EXPIRY_HOURS=0 to switch this off.

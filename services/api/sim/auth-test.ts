@@ -3,6 +3,7 @@ import { gate, normalizeEmail } from "../src/authGate.ts";
 import { assertSafeRuntimeMode } from "../src/mode.ts";
 import { inspectStartupEnv } from "../src/env.ts";
 import { parseOrigins } from "../src/cors.ts";
+import { explainSetWebhookFailure, redactToken, webhookSecretValid } from "../src/auth/telegram.ts";
 
 let fails = 0;
 const ok = (name: string, cond: boolean) => { console.log((cond ? "PASS " : "FAIL ") + name); if (!cond) fails++; };
@@ -57,5 +58,15 @@ ok("CORS matches single-label wildcard origin", cors.test("https://abc123.akbet.
 ok("CORS blocks foreign origin", !cors.test("https://evil.example.com"));
 const workersCors = parseOrigins("https://akbet1.kedirkufa4.workers.dev");
 ok("CORS matches workers.dev origin", workersCors.test("https://akbet1.kedirkufa4.workers.dev"));
+
+// Telegram setWebhook diagnostics: actionable, and never leak a token
+const fakeToken = "123456789:AAH" + "x".repeat(32);
+ok("setWebhook 401 explains the bot token", /TELEGRAM_BOT_TOKEN/.test(explainSetWebhookFailure(401, "Unauthorized")) && /401/.test(explainSetWebhookFailure(401, "Unauthorized")));
+ok("setWebhook 401 says the server keeps running", /keeps running/.test(explainSetWebhookFailure(401, "Unauthorized")));
+ok("setWebhook 400 names the secret_token rule", /secret_token/.test(explainSetWebhookFailure(400, "Bad Request")));
+ok("setWebhook failure text never echoes a bot token", !explainSetWebhookFailure(500, `bot${fakeToken} exploded`).includes(fakeToken));
+ok("redactToken hides token-shaped text", !redactToken(`url /bot${fakeToken}/setWebhook`).includes(fakeToken));
+ok("webhook secret accepts hex", webhookSecretValid("a1b2c3_d4-e5"));
+ok("webhook secret rejects spaces and symbols", !webhookSecretValid("has space") && !webhookSecretValid("pa$$") && !webhookSecretValid(""));
 
 process.exit(fails ? 1 : 0);

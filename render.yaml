@@ -65,7 +65,7 @@ services:
         sync: false
       - key: TELEGRAM_BOT_USERNAME
         sync: false
-      - key: TELEGRAM_WEBHOOK_SECRET
+      - key: TELEGRAM_WEBHOOK_SECRET   # A-Z a-z 0-9 _ - only. A 401 in the "Telegram setWebhook" log line = wrong/revoked TELEGRAM_BOT_TOKEN
         sync: false
       # Email codes through Resend; EMAIL_FROM must be on a domain verified in Resend, e.g. "AKbet <no-reply@yourdomain.com>"
       - key: RESEND_API_KEY
