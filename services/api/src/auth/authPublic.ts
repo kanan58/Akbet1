@@ -139,6 +139,10 @@ authPublicRouter.post("/register/verify", verifyLimit, async (req, res) => {
   const b = verifySchema.parse(req.body);
   needFirebase();
 
+  // Check the invite code BEFORE the one-time code is spent. If the inviter's code stopped being valid since /start, say so now:
+  // otherwise the code would be burned first (and a Telegram sign-up would have to redo the bot steps just to learn the same thing).
+  await precheckInvite(b.challengeId);
+
   const v = await verifyOtp(b.challengeId, "register", b.otp);
   if (!v.ok) throw OTP_INVALID();
 
@@ -150,6 +154,19 @@ authPublicRouter.post("/register/verify", verifyLimit, async (req, res) => {
     throw e;
   }
 });
+
+// Read-only look at the open sign-up (nothing is consumed): is the invite code it carries still usable?
+// Unknown, used or expired challenges are left to verifyOtp, which answers with the usual generic error.
+async function precheckInvite(challengeId: string): Promise<void> {
+  const r = await withDbRetry(() => pool.query(
+    "select channel, target_email, payload from otp_challenges where id = $1 and purpose = 'register' and consumed_at is null and expires_at > now()",
+    [challengeId]));
+  const row = r.rows[0];
+  if (!row) return;
+  const p = row.payload ?? {};
+  const email: string | null = row.channel === "telegram" ? (p.email ?? null) : (row.target_email ?? null);
+  await resolveRegistrationReferral(pool, { rawCode: p.promptCode, email }).catch((e) => { throw asHttp(e); });
+}
 
 async function createCustomerAccount(ch: Challenge, password: string) {
   const p = ch.payload ?? {};
