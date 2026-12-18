@@ -10,6 +10,12 @@ multiHotExpectedReturn,
   floor2,
   multiHot5,
   multiHotTable,
+  FOXY_LINES,
+  FOXY_SYMBOLS,
+  foxyHot20,
+  foxyHotExpectedReturn,
+  foxyHotTable,
+  foxyLineWin,
   roundStatus,
   signRoundProof,
   verifyRoundProof,
@@ -83,5 +89,49 @@ for (const rtp of [80, 85, 90, 95]) {
   ok("multi hot simulation has wins and boosted wins", wins > N * 0.1 && boosted > 0);
   ok("multi hot top possible multiplier stays under 2500x", maxMult < 2500);
 }
+
+// ---- Foxy Hot 20: 20 paylines, Wild substitution, exact RTP and a simulation of the real engine
+ok("foxy has 20 distinct paylines, each reading one row (0-2) on every reel", FOXY_LINES.length === 20 && new Set(FOXY_LINES.map((l) => l.join())).size === 20 && FOXY_LINES.every((l) => l.length === 5 && l.every((r) => r >= 0 && r <= 2)));
+const fxT = foxyHotTable(85);
+ok("foxy paytable: every symbol pays more for 4 than for 3, and more for 5 than for 4", FOXY_SYMBOLS.every((s) => fxT[s][0] > 0 && fxT[s][1] > fxT[s][0] && fxT[s][2] > fxT[s][1]));
+for (const rtp of [80, 85, 90, 95]) {
+  const er = foxyHotExpectedReturn(foxyHotTable(rtp));
+  ok(`foxy paytable returns ${rtp}% (never above, within 0.6 points after cent rounding)`, er <= rtp / 100 + 1e-9 && rtp / 100 - er < 0.006);
+}
+const fl = (s: string) => foxyLineWin(s.split(" ") as never, fxT);
+ok("foxy wild substitutes: wild cherry cherry = 3 cherries", fl("wild cherry cherry lemon lemon")?.symbol === "cherry" && fl("wild cherry cherry lemon lemon")?.count === 3);
+ok("foxy wilds inside a run extend it: cherry wild wild wild lemon = 4 cherries", fl("cherry wild wild wild lemon")?.count === 4 && fl("cherry wild wild wild lemon")?.wilds === 3);
+ok("foxy wild run then fruit pays the better one: wild wild wild seven seven = 5 sevens", fl("wild wild wild seven seven")?.symbol === "seven" && fl("wild wild wild seven seven")?.lineMultiplier === fxT.seven[2]);
+ok("foxy five wilds pay the wild line", fl("wild wild wild wild wild")?.symbol === "wild" && fl("wild wild wild wild wild")?.lineMultiplier === fxT.wild[2]);
+ok("foxy pays only from reel 1 and needs 3 in a row", fl("cherry cherry lemon lemon lemon") === null && fl("lemon cherry lemon lemon lemon") === null && fl("cherry lemon lemon lemon lemon") === null);
+{
+  const N = 120000, seen = { wild: 0, lines: 0 };
+  let paid = 0, wins = 0, maxMult = 0;
+  for (let i = 0; i < N; i++) {
+    const r = foxyHot20(85);
+    const g = r.detail.grid;
+    if (g.length !== 3 || g.some((row) => row.length !== 5)) throw new Error("foxy grid is not 3 rows x 5 reels");
+    let sum = 0;
+    for (const ln of r.detail.lines) {
+      const cells = ln.rows.map((row, reel) => g[row][reel]);
+      const base = cells.slice(0, ln.count).find((c) => c !== "wild") ?? "wild";
+      if (ln.rows.join() !== FOXY_LINES[ln.lineIndex].join()) throw new Error("foxy line does not match its payline");
+      if (!cells.slice(0, ln.count).every((c) => c === base || c === "wild") || ln.symbol !== base) throw new Error("foxy line symbols do not match the grid");
+      if (ln.lineMultiplier !== r.detail.paytable[ln.symbol][ln.count - 3]) throw new Error("foxy line multiplier is not from the paytable");
+      sum += ln.lineMultiplier; seen.lines++;
+    }
+    if (Math.abs(r.multiplier - floor2(sum / 20)) > 1e-9) throw new Error("foxy multiplier is not the sum of the lines / 20");
+    paid += r.multiplier; if (r.multiplier > 0) wins++; if (r.detail.wildWin) seen.wild++; maxMult = Math.max(maxMult, r.multiplier);
+  }
+  const rtp = paid / N;
+  ok(`foxy simulation (${N} spins) RTP ${(rtp * 100).toFixed(2)}% is near 85%`, Math.abs(rtp - 0.85) < 0.06);
+  ok("foxy simulation has a healthy hit rate (25% - 60% of spins pay something)", wins > N * 0.25 && wins < N * 0.6);
+  ok("foxy simulation has wins that the Wild helped to complete", seen.wild > 0);
+  ok("foxy top possible multiplier stays under 3000x", maxMult < 3000);
+}
+const fxRound = foxyHot20(85);
+const fxProof = signRoundProof(seed, "00000000-0000-0000-0000-000000000003", "foxy-hot-20", fxRound.detail, 85);
+ok("foxy-hot-20 HMAC round proof verifies cleanly", verifyRoundProof(fxProof, "foxy-hot-20", fxRound.detail));
+ok("foxy-hot-20 a different game id fails verification", !verifyRoundProof(fxProof, "multi-hot-5", fxRound.detail));
 
 process.exit(fails ? 1 : 0);

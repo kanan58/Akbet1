@@ -18,6 +18,7 @@ export const GAME_META: Record<string, { emoji: string; tone: string; cat: GameC
   rps: { emoji: "✊", tone: "coral", cat: "luck", art: true },
   keno: { emoji: "🎱", tone: "cyan", cat: "instant", art: true },
   scratch: { emoji: "🎟️", tone: "violet", cat: "instant", art: true, badge: "new" },
+  "foxy-hot-20": { emoji: "🦊", tone: "coral", cat: "instant", badge: "new" },
   tank: { emoji: "🛡️", tone: "emerald", cat: "crash" },
   towers: { emoji: "🏰", tone: "emerald", cat: "instant", badge: "new" },
   roadcross: { emoji: "🐔", tone: "gold", cat: "crash", badge: "new" },

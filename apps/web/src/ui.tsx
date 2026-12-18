@@ -60,7 +60,7 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     save: "Save", approve: "Approve", reject: "Reject", confirm: "Confirm", loading: "Loading...",
     offlineErr: "Connection issue. Tap Refresh to try again.",
     dice: "Dice", coinflip: "Coinflip", wheel: "Wheel", plinko: "Plinko", crash: "Crash", mines: "Mines", limbo: "Limbo", hilo: "Hi-Lo", rps: "Rock Paper Scissors", keno: "Keno", scratch: "Scratch", tank: "Tank", roadcross: "Road Cross", towers: "Towers",
-    "multi-hot-5": "Multi Hot 5", customer: "Customer", requestCoins: "Request Coins from Agent",
+    "multi-hot-5": "Multi Hot 5", "foxy-hot-20": "Foxy Hot 20", customer: "Customer", requestCoins: "Request Coins from Agent",
   },
   am: {
     home: "ቤት", sports: "ስፖርት", games: "ጨዋታዎች", wallet: "ቦርሳ", history: "ታሪክ", balance: "ቀሪ ሂሳብ",
@@ -76,7 +76,7 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     save: "አስቀምጥ", approve: "አጽድቅ", reject: "ውድቅ አድርግ", confirm: "አረጋግጥ", loading: "በመጫን ላይ...",
     offlineErr: "የግንኙነት ችግር ተፈጥሯል። አድስ የሚለውን ይጫኑ።",
     dice: "ዳይስ", coinflip: "ሳንቲም", wheel: "መንኮራኩር", plinko: "ፕሊንኮ", crash: "ክራሽ", mines: "ፈንጂ", limbo: "ሊምቦ", hilo: "ሃይ-ሎ", rps: "ድንጋይ ወረቀት መቀስ", keno: "ኬኖ", scratch: "ጭረት", tank: "ታንክ", roadcross: "መንገድ ማቋረጥ", towers: "ማማ",
-    "multi-hot-5": "መልቲ ሆት 5", customer: "ደንበኛ", requestCoins: "ከወኪል ሳንቲም ጠይቅ",
+    "multi-hot-5": "መልቲ ሆት 5", "foxy-hot-20": "ፎክሲ ሆት 20", customer: "ደንበኛ", requestCoins: "ከወኪል ሳንቲም ጠይቅ",
   },
 };
 

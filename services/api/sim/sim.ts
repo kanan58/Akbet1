@@ -19,6 +19,7 @@ run("coinflip", () => E.coinflip(RTP, "heads").multiplier);
 run("wheel", () => E.wheel(RTP).multiplier);
 run("plinko", () => E.plinko(RTP).multiplier);
 run("multi-hot-5", () => E.multiHot5(RTP).multiplier);
+run("foxy-hot-20", () => E.foxyHot20(RTP).multiplier);
 for (const x of [1.5, 2, 5, 20]) {
   run(`crash cashout at ${x}x`, () => {
     const cp = E.crashPoint(RTP);
