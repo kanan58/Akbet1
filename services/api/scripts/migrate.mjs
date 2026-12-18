@@ -28,9 +28,26 @@ for (const envPath of [
   }
 }
 
-const directUrl = process.env.DIRECT_URL?.trim();
+// DIRECT_URL is preferred. If it is missing (a very common Render setup mistake: the API then starts on an old database schema and
+// routes like GET /me answer HTTP 500), derive the direct Neon host from DATABASE_URL by dropping "-pooler" from the host name.
+function deriveDirectUrl() {
+  const db = process.env.DATABASE_URL?.trim();
+  if (!db) return "";
+  try {
+    const u = new URL(db);
+    if (u.hostname.toLowerCase().includes("-pooler")) u.hostname = u.hostname.replace(/-pooler/i, "");
+    return u.toString();
+  } catch {
+    return "";
+  }
+}
+let directUrl = process.env.DIRECT_URL?.trim();
 if (!directUrl) {
-  console.error("ERROR: DIRECT_URL environment variable is required for migrations (use Neon's direct non-pooler connection string).");
+  directUrl = deriveDirectUrl();
+  if (directUrl) console.warn("WARNING: DIRECT_URL is not set; using the direct host derived from DATABASE_URL for migrations. Set DIRECT_URL in Render to silence this.");
+}
+if (!directUrl) {
+  console.error("ERROR: DIRECT_URL (or DATABASE_URL) environment variable is required for migrations (use Neon's direct non-pooler connection string).");
   process.exit(1);
 }
 
