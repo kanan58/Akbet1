@@ -23,21 +23,21 @@ const TEXT: Record<Code, Record<string, string>> = {
     value: "Cash-out value", hint: "Press GO to cross the next lane. Cash out after any lane, or push on into faster traffic.",
     note: "The server decides every lane with the odds shown. The cars are for show only.", seed: "Seed hash (fixed before you play)",
     won: "CASHED OUT", cleared: "ALL LANES CLEARED", capped: "MAX WIN REACHED", hit: "HIT BY A CAR", again: "PLAY AGAIN", verify: "Use Verify below to check this round.",
-    easy: "Easy", medium: "Medium", hard: "Hard", hardcore: "Hardcore", half: "½", dbl: "2x", max: "Max", risk: "Risk", start: "Start",
+    easy: "Easy", medium: "Medium", hard: "Hard", hardcore: "Hardcore", half: "½", dbl: "2x", max: "Max", risk: "Risk", start: "Start", upto: "up to", hitShort: "HIT",
   },
   am: {
     title: "መንገድ ማቋረጥ", play: "ጀምር", go: "ሂድ", cash: "ተቀበል", lane: "መስመር", next: "ቀጣይ መስመር", survive: "ደህና", pays: "ይከፍላል", bet: "ውርርድ",
     value: "የሚቀበሉት", hint: "ቀጣዩን መስመር ለማቋረጥ «ሂድ» ይጫኑ። ከማንኛውም መስመር በኋላ መቀበል ወይም ወደ ፈጣን ትራፊክ መግባት ይችላሉ።",
     note: "እያንዳንዱን መስመር ሰርቨሩ በሚታየው ዕድል ይወስናል። መኪኖቹ ለማሳያ ብቻ ናቸው።", seed: "የዘር ሃሽ (ከመጫወት በፊት የተወሰነ)",
     won: "ተቀብለዋል", cleared: "ሁሉም መስመሮች ተሻግረዋል", capped: "ከፍተኛ ሽልማት ደርሷል", hit: "መኪና ገጨዎት", again: "እንደገና ተጫወት", verify: "ይህን ዙር ለመፈተሽ ከታች «ማረጋገጥ»ን ይጠቀሙ።",
-    easy: "ቀላል", medium: "መካከለኛ", hard: "ከባድ", hardcore: "እጅግ ከባድ", half: "½", dbl: "2x", max: "ከፍተኛ", risk: "አደጋ", start: "ጀምር",
+    easy: "ቀላል", medium: "መካከለኛ", hard: "ከባድ", hardcore: "እጅግ ከባድ", half: "½", dbl: "2x", max: "ከፍተኛ", risk: "አደጋ", start: "ጀምር", upto: "እስከ", hitShort: "ተመታ",
   },
   om: {
     title: "Karaa Qaxxaamuru", play: "JALQABI", go: "GAA", cash: "FUDHADHU", lane: "Karaa", next: "Karaa itti aanu", survive: "nageenya", pays: "kaffala", bet: "Kaffaltii",
     value: "Maallaqa fudhatamu", hint: "Karaa itti aanu darbuuf GAA tuqi. Karaa kamiiyyuu booda fudhachuu ni dandeessa, yookaan tiraafikii ariifataa seeni.",
     note: "Karaa hunda sarvariin carraa agarsiifameen murteessa. Konkolaattonni mul'isuuf qofa.", seed: "Hash sanaa (osoo hin taphatin murtaa'e)",
     won: "FUDHATAME", cleared: "KARAALEE HUNDA DARBE", capped: "KAFFALTIIN ol'aanaan ga'e", hit: "KONKOLAATTAAN DEEBISE", again: "DHUFI TAPHADHU", verify: "Taphni kun sirrii ta'uu mirkaneessuuf 'Mirkaneessi' gad jiru fayyadami.",
-    easy: "Salphaa", medium: "Giddu galeessa", hard: "Cimaa", hardcore: "Baay'ee cimaa", half: "½", dbl: "2x", max: "Max", risk: "Balaa", start: "Jalqabi",
+    easy: "Salphaa", medium: "Giddu galeessa", hard: "Cimaa", hardcore: "Baay'ee cimaa", half: "½", dbl: "2x", max: "Max", risk: "Balaa", start: "Jalqabi", upto: "hanga", hitShort: "DEEBISE",
   },
 };
 const codeOf = (lang: string): Code => {
@@ -46,7 +46,8 @@ const codeOf = (lang: string): Code => {
   return "en";
 };
 
-const fmtX = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)}k` : m >= 100 ? m.toFixed(0) : m.toFixed(2)) + "x";
+const fmtCoin = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)}k` : m >= 100 ? `${m.toFixed(0)}x` : `${m.toFixed(2)}x`);
+const CONF = Array.from({ length: 16 }, (_, k) => ({ x: (k * 37) % 100, c: COLORS[k % COLORS.length], d: (k % 5) * 0.12 }));
 
 interface Props {
   amount: number; busy: boolean; disabled: boolean; lang: "en" | "am"; lastOut?: unknown;
@@ -88,6 +89,7 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
   const [banner, setBanner] = useState<Banner>(null);
   const [acting, setActing] = useState(false);
   const [over, setOver] = useState(false);
+  const [hist, setHist] = useState<{ w: boolean; t: string }[]>([]);
   const [ladders, setLadders] = useState<Record<string, RoadLadderRow[]> | null>(null);
   const actingRef = useRef(false);
   const open = round && round.status === "open" ? round : null;
@@ -133,6 +135,7 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
       snd(fx.hit);
       buzz([30, 40, 60]);
       setBanner({ kind: "lose", text: tx.hit, sub: `${tx.lane} ${hitLane}` });
+      setHist((h) => [{ w: false, t: tx.hitShort }, ...h].slice(0, 12));
       return;
     }
     const cleared = Number(r.cleared ?? shown.lane);
@@ -141,6 +144,7 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
     buzz([20, 30, 20]);
     const text = r.end === "clear" ? tx.cleared : r.end === "cap" ? tx.capped : tx.won;
     setBanner({ kind: "win", text: `+${money(Number(r.payout))}`, sub: `${text} · ${r.multiplier}x` });
+    setHist((h) => [{ w: true, t: `${r.multiplier}x` }, ...h].slice(0, 12));
   };
 
   const act = async (fn: () => Promise<any>, kind: "start" | "go" | "cash") => {
@@ -168,9 +172,11 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
   const ladder = ladders?.[curRisk] ?? null;
   const mult = open?.multiplier ?? 0;
   const cashVal = open ? floor2(open.bet * mult) : 0;
+  const stepBy = (d: number) => stake(amount + d * (amount >= 100 ? 50 : 10));
+  const row1 = ladder?.[0] ?? null;
   const calmMode = typeof window !== "undefined" && calm();
 
-  const cells = [];
+  const cells = [<div key="pad" className="rc-pad" />];
   for (let i = 0; i <= LANES + 1; i++) {
     if (i === 0) { cells.push(<div key={i} className="rc-cell walk"><b>{tx.start}</b></div>); continue; }
     if (i === LANES + 1) { cells.push(<div key={i} className="rc-cell goal" />); continue; }
@@ -181,7 +187,7 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
     const row = ladder?.[i - 1];
     cells.push(
       <div key={i} className={cls}>
-        {row && <span className="rc-tile">{fmtX(row.multiplier)}</span>}
+        {row && <span className="rc-coin">{fmtCoin(row.multiplier)}</span>}
         {near && !isHit && [0, 1].map((k) => (
           <i key={k} className="rc-car" style={{ "--c": COLORS[(i + k * 3) % COLORS.length], "--t": `${(speed + k * 0.7).toFixed(2)}s`, "--d": `-${((i * 0.37 + k * 1.3) % speed).toFixed(2)}s` } as CSSProperties} />
         ))}
@@ -200,9 +206,14 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
       </div>
 
       <div className="rc-risks" role="group" aria-label={tx.risk}>
-        {RISKS.map((r) => (
-          <button key={r} type="button" className="rc-risk" aria-pressed={curRisk === r} disabled={stakeLocked} onClick={() => setRisk(r)}>{tx[r]}</button>
-        ))}
+        {RISKS.map((r) => {
+          const top = ladders?.[r]?.[LANES - 1];
+          return (
+            <button key={r} type="button" className="rc-risk" data-r={r} aria-pressed={curRisk === r} disabled={stakeLocked} onClick={() => setRisk(r)}>
+              {tx[r]}<small>{top ? `${tx.upto} ${fmtCoin(top.multiplier)}` : "\u00a0"}</small>
+            </button>
+          );
+        })}
       </div>
 
       <div className="rc-scene" data-calm={calmMode ? 1 : 0} data-hit={shown.hit ? 1 : 0}>
@@ -210,15 +221,32 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
         <div className="rc-chickwrap">
           <div key={hopKey} className={"rc-chick" + (shown.hit ? " is-hit" : hopKey ? " hop" : "")}><Chicken /></div>
         </div>
+        {banner?.kind === "win" && (
+          <div className="rc-conf" aria-hidden="true">
+            {CONF.map((c, k) => <i key={k} style={{ "--x": c.x, "--c": c.c, "--d": `${c.d}s` } as CSSProperties} />)}
+          </div>
+        )}
         {banner && <div className={`rc-banner ${banner.kind}`} role="status">{banner.text}{banner.sub && <small>{banner.sub}</small>}</div>}
       </div>
 
+      <div className="rc-prog" style={{ "--p": (shown.lane / LANES) * 100 } as CSSProperties}><i /></div>
+
+      {hist.length > 0 && (
+        <div className="rc-hist" aria-hidden="true">
+          {hist.map((h, k) => <span key={k} className={"rc-h " + (h.w ? "w" : "l")}>{h.t}</span>)}
+        </div>
+      )}
+
       {open ? (
         <>
-          <div className="rc-info">
-            <span>{tx.lane} <b>{open.lane}/{open.lanes}</b></span>
-            <span>{tx.bet} <b>{money(open.bet)}</b></span>
-            {open.next && <span>{tx.next}: <b>{open.next.surviveChance}%</b> {tx.survive} · {tx.pays} <b>{open.next.multiplier}x</b></span>}
+          <div className="rc-info">{tx.lane} <b>{open.lane}/{open.lanes}</b> · {tx.bet} <b>{money(open.bet)}</b></div>
+          <div className="rc-stats">
+            <div className="rc-stat win"><span>{tx.value}</span><b>{open.canCashout ? money(cashVal) : "—"}</b></div>
+            <div className="rc-stat">
+              <span>{tx.next}</span>
+              <b>{open.next ? `${open.next.multiplier}x` : "—"}</b>
+              {open.next && <small>{open.next.surviveChance}% {tx.survive}</small>}
+            </div>
           </div>
           <div className="rc-actions">
             <button type="button" className="rc-btn rc-go" disabled={lock || disabled || !open.next} onClick={() => act(onAdvance, "go")}>{tx.go}</button>
@@ -231,15 +259,18 @@ export default function RoadCrossGame({ amount, busy, disabled, lang, round, onS
         </>
       ) : (
         <div className="rc-stake">
+          {row1 && <div className="rc-info">{tx.lane} 1: <b>{row1.surviveChance}%</b> {tx.survive} · {tx.pays} <b>{row1.multiplier}x</b></div>}
+          <div className="rc-stepper">
+            <button type="button" className="rc-step" aria-label="−" disabled={lock} onClick={() => stepBy(-1)}>−</button>
+            <input className="rc-input" type="number" inputMode="decimal" min={0} step="0.01" aria-label={tx.bet} value={Number.isFinite(amount) ? amount : ""} disabled={lock} onChange={(e) => onSelectStake?.(Number(e.target.value))} />
+            <button type="button" className="rc-step" aria-label="+" disabled={lock} onClick={() => stepBy(1)}>+</button>
+          </div>
           <div className="rc-chips">
+            <button type="button" className="rc-chip q" disabled={lock} onClick={() => stake(amount / 2)}>{tx.half}</button>
+            <button type="button" className="rc-chip q" disabled={lock} onClick={() => stake(amount * 2)}>{tx.dbl}</button>
+            <button type="button" className="rc-chip q" disabled={lock || bal === null} onClick={() => stake(bal ?? amount)}>{tx.max}</button>
             {[10, 50, 100, 500].map((v) => <button key={v} type="button" className="rc-chip" aria-pressed={amount === v} disabled={lock} onClick={() => stake(v)}>{v}</button>)}
           </div>
-          <div className="rc-chips">
-            <button type="button" className="rc-chip" disabled={lock} onClick={() => stake(amount / 2)}>{tx.half}</button>
-            <button type="button" className="rc-chip" disabled={lock} onClick={() => stake(amount * 2)}>{tx.dbl}</button>
-            <button type="button" className="rc-chip" disabled={lock || bal === null} onClick={() => stake(bal ?? amount)}>{tx.max}</button>
-          </div>
-          <input className="rc-input" type="number" inputMode="decimal" min={0} step="0.01" aria-label={tx.bet} value={Number.isFinite(amount) ? amount : ""} disabled={lock} onChange={(e) => onSelectStake?.(Number(e.target.value))} />
           <div className="rc-actions">
             <button type="button" className="rc-btn rc-play" disabled={lock || disabled || !(amount > 0)} onClick={() => act(() => onStart(risk), "start")}>
               {over ? tx.again : tx.play} · {money(amount)}
