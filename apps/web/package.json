@@ -7,6 +7,7 @@
     "preview": "npx --yes wrangler@4 pages dev out",
     "typecheck": "tsc --noEmit",
     "test:art": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/game-assets.test.ts",
+    "test:nav": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/support-nav.test.ts",
     "test:crash": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/crash-kit.test.ts",
     "test:auth": "node --experimental-strip-types --disable-warning=ExperimentalWarning test/auth-errors.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning test/prompt-code.test.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning test/rps-logic.test.ts"
   },

@@ -121,7 +121,7 @@ export const REOPENED: BotLine = { key: "reopened", text: "Ticket reopened." };
 export function tipFor(c: Category): BotLine | null {
   switch (c) {
     case "deposit": return { key: "tip_deposit", text: "Tip: keep your payment receipt or screenshot and the transaction ID ready. Your agent confirms deposits after checking the payment." };
-    case "withdrawal": return { key: "tip_withdrawal", text: "Tip: Wallet > History shows whether your withdrawal is pending, paid or rejected." };
+    case "withdrawal": return { key: "tip_withdrawal", text: "Tip: Account > History shows whether your withdrawal is pending, paid or rejected." };
     case "agent_coin": return { key: "tip_agent_coin", text: "Agent coin and payment questions are answered by your agent or the support team." };
     default: return null;
   }

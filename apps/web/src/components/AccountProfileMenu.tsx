@@ -55,7 +55,7 @@ const T: Record<Lang, Record<string, string>> = {
     walletGroup: "Wallet & history", accountGroup: "Account", statusGroup: "Account status",
     akTitle: "My AK invite code", akHint: "Share this code with people you invite. New members need an existing code to sign up.",
     akGenerate: "Generate Code", akGenerating: "Generating…", akCopy: "Copy", akCopied: "Copied", akFail: "Could not get your code. Try again.",
-    deposit: "Deposit", withdrawal: "Withdrawal", pendingWd: "Pending withdrawals", payHistory: "Payments history", betHistory: "Betting history",
+    deposit: "Deposit", withdrawal: "Withdrawal", pendingWd: "Pending withdrawals", allHistory: "History", payHistory: "Payments history", betHistory: "Betting history",
     pendingN: "pending", role: "Role", status: "Status", active: "Active", signIn: "Sign-in", byEmail: "Email", byPhone: "Phone number",
     emailLbl: "Email", phoneLbl: "Phone", verified: "Verified", unverified: "Not verified", fixed: "Fixed by the server",
     fullName: "Full name", username: "Username", contactEmail: "Contact email",
@@ -79,7 +79,7 @@ const T: Record<Lang, Record<string, string>> = {
     walletGroup: "ቦርሳ እና ታሪክ", accountGroup: "መለያ", statusGroup: "የመለያ ሁኔታ",
     akTitle: "የእኔ AK መጋበዣ ኮድ", akHint: "ይህን ኮድ ለሚጋብዙዋቸው ሰዎች ያጋሩ። አዲስ አባላት ለመመዝገብ ነባር ኮድ ያስፈልጋቸዋል።",
     akGenerate: "ኮድ ፍጠር", akGenerating: "እየፈጠረ ነው…", akCopy: "ቅዳ", akCopied: "ተቀድቷል", akFail: "ኮዱን ማግኘት አልተቻለም። እንደገና ይሞክሩ።",
-    deposit: "ገንዘብ አስገባ", withdrawal: "ገንዘብ አውጣ", pendingWd: "በመጠባበቅ ላይ ያሉ ማውጣቶች", payHistory: "የክፍያ ታሪክ", betHistory: "የውርርድ ታሪክ",
+    deposit: "ገንዘብ አስገባ", withdrawal: "ገንዘብ አውጣ", pendingWd: "በመጠባበቅ ላይ ያሉ ማውጣቶች", allHistory: "ታሪክ", payHistory: "የክፍያ ታሪክ", betHistory: "የውርርድ ታሪክ",
     pendingN: "በመጠባበቅ ላይ", role: "ሚና", status: "ሁኔታ", active: "ንቁ", signIn: "መግቢያ", byEmail: "ኢሜይል", byPhone: "ስልክ ቁጥር",
     emailLbl: "ኢሜይል", phoneLbl: "ስልክ", verified: "የተረጋገጠ", unverified: "አልተረጋገጠም", fixed: "በአገልጋዩ የተወሰነ",
     fullName: "ሙሉ ስም", username: "የተጠቃሚ ስም", contactEmail: "የመገናኛ ኢሜይል",
@@ -477,6 +477,7 @@ export default function AccountProfileMenu({ variant = "avatar" }: { variant?: "
                     <Row icon="up" label={s.withdrawal} href="/wallet?tab=withdraw" onClick={closeDrawer} />
                     <Row icon="clock" label={s.pendingWd} href="/wallet?tab=withdraw" onClick={closeDrawer}
                       badge={pendingWd ? `${pendingWd} ${s.pendingN}` : undefined} />
+                    <Row icon="clock" label={s.allHistory} href="/history" onClick={closeDrawer} />
                     <Row icon="receipt" label={s.payHistory} href="/history#payments" onClick={closeDrawer} />
                     <Row icon="dice" label={s.betHistory} href="/history#bets" onClick={closeDrawer} />
                   </div>
