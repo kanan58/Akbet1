@@ -14,6 +14,13 @@
 4. Check: `https://<service>.onrender.com/health` -> `{"ok":true,"mode":"production"}`; `/ready` -> `{"ok":true}` (database reachable).
    Logs must show `Firebase Admin initialised ... akbet-7927c` and `database is up to date`.
 
+### Render service checklist (no secrets here)
+- **Repository / branch:** the service must be connected to `kanan58/Akbet1` (branch `main` once this work is merged). A service pointing at another repository (for example `kanan58/akbet`) never receives these changes.
+- **Docker service** (`services/api/Dockerfile`): Root Directory `services/api`, Dockerfile Path `./Dockerfile`, Health Check Path `/health`. The Docker image runs `node dist/index.js` and does **not** run migrations, so apply `db/migrations/*.sql` (including `030_support_chat.sql`) with `DIRECT_URL` set, e.g. `DIRECT_URL=... npm run migrate` from `services/api`, or use the Blueprint above, whose start command migrates on every start.
+- **Environment variables to set on Render:** `DIRECT_URL` (Neon direct, no `-pooler`), `JOB_SECRET`, `ODDS_API_KEY`, and the Firebase service account (Secret File `firebase-sa.json` with `GOOGLE_APPLICATION_CREDENTIALS=/etc/secrets/firebase-sa.json`, or `FIREBASE_SERVICE_ACCOUNT_JSON`). Missing ones only log a startup warning.
+- **Telegram:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBHOOK_SECRET` (A-Z a-z 0-9 _ - only). `PUBLIC_API_URL` is optional on Render (`RENDER_EXTERNAL_URL` is used). The webhook is registered on every start at `/telegram/webhook` and also answered at `/api/telegram/webhook`, always with the `secret_token` check.
+- **Reading the `Telegram setWebhook` log line:** `status:401` means Telegram rejected `TELEGRAM_BOT_TOKEN` (wrong, revoked, or another bot). The log line carries an `action` field with the fix. The API keeps running; only Telegram sign-up is affected.
+
 ## 3. Cloudflare Pages (web, static export)
 - Create project from Git. Root directory `apps/web`. Build command `npm install && npm run build`. Output directory `out`.
 - Variables (BUILD variables, Production AND Preview): see `apps/web/.env.example`. `NODE_VERSION=22`.
