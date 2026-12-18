@@ -20,6 +20,7 @@ export const GAME_META: Record<string, { emoji: string; tone: string; cat: GameC
   scratch: { emoji: "🎟️", tone: "violet", cat: "instant", art: true, badge: "new" },
   tank: { emoji: "🛡️", tone: "emerald", cat: "crash" },
   roadcross: { emoji: "🐔", tone: "gold", cat: "crash", badge: "new" },
+  balloon: { emoji: "🎈", tone: "coral", cat: "crash", badge: "new" },
   three_card_poker: { emoji: "♠️", tone: "violet", cat: "cards" },
   pai_gow_poker: { emoji: "🎴", tone: "coral", cat: "cards" },
 };
