@@ -28,6 +28,7 @@ import {
 
 const GameLoading = () => <LoadingState message="..." />;
 const MultiHot5Game = dynamic(() => import("./MultiHot5Game"), { ssr: false, loading: GameLoading });
+const FoxyHot20Game = dynamic(() => import("./FoxyHot20Game"), { ssr: false, loading: GameLoading });
 const DiceGame = dynamic(() => import("./DiceGame"), { ssr: false, loading: GameLoading });
 const CoinflipGame = dynamic(() => import("./CoinflipGame"), { ssr: false, loading: GameLoading });
 const WheelGame = dynamic(() => import("./WheelGame"), { ssr: false, loading: GameLoading });
@@ -59,6 +60,7 @@ const GAMES = [
   ["rps", "✊"],
   ["keno", "🎱"],
   ["scratch", "🎟️"],
+  ["foxy-hot-20", "🦊"],
   ["tank", "🛡️"],
   ["roadcross", "🐔"],
   ["towers", "🏰"],
@@ -213,7 +215,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
   const runInstantBet = async (path: string, body: object) => {
     if (!validBet()) return;
     const key = idemKeyRef.current;
-    const isSlot = path === "/games/multi-hot-5";
+    const isSlot = path === "/games/multi-hot-5" || path === "/games/foxy-hot-20";
     const res = await run(() => post(path, { ...body, idempotencyKey: key }), { deferBalance: isSlot });
     if (res) {
       idemKeyRef.current = newKey();      // a lost answer keeps the SAME key, so a retry can never charge twice
@@ -486,11 +488,12 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
     if (o.game === "roadcross") return `${l.lanesLbl}: ${o.cleared ?? 0}/20`;
     if (o.game === "hilo") return `${l.cards}: ${Array.isArray(o.cards) ? o.cards.length : 0} · ${l.winsLbl}: ${o.wins ?? 0}`;
     if (o.game === "multi-hot-5") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.multiHot ? ` · ${Number(o.hotMultiplier) || 5}x MULTI HOT` : ""}`;
+    if (o.game === "foxy-hot-20") return `${l.linesHit}: ${Array.isArray(o.lines) ? o.lines.length : 0}${o.wildWin ? " · WILD" : ""}`;
     return "";
   };
 
   const off = !API_CONFIGURED || busy;
-  const pageTitle = dedicated || game === "multi-hot-5" ? t("multi-hot-5") : t("games");
+  const pageTitle = game === "foxy-hot-20" ? t("foxy-hot-20") : dedicated || game === "multi-hot-5" ? t("multi-hot-5") : t("games");
 
   return (
     <CustomerShell>
@@ -524,7 +527,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
       </div>
 
       <div className="card">
-        {game !== "multi-hot-5" && game !== "crash" && game !== "roadcross" && (
+        {game !== "multi-hot-5" && game !== "foxy-hot-20" && game !== "crash" && game !== "roadcross" && (
           <>
             <p className="muted" style={{ marginTop: 0 }}>{game === "dice" ? "1 · " : ""}{t("bet")}</p>
             <BetChips presets={[10, 50, 100, 500]} value={amount} onSelect={setStake} disabled={!!round} />
@@ -543,6 +546,22 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
 
         {game === "multi-hot-5" && (
           <MultiHot5Game
+            amount={amount}
+            busy={busy}
+            disabled={off}
+            lang={lang}
+            lastOut={out}
+            runBet={runInstantBet}
+            balance={bal}
+            onSelectStake={setStake}
+            onRequestCoins={() => setCoinsModalOpen(true)}
+            setBalance={(b) => setBal(String(b))}
+            reloadBalance={loadBalance}
+            onSettled={loadHistory}
+          />
+        )}
+        {game === "foxy-hot-20" && (
+          <FoxyHot20Game
             amount={amount}
             busy={busy}
             disabled={off}
@@ -680,7 +699,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         />
       )}
 
-      {out && game !== "multi-hot-5" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && !(out.game === "roadcross" && out.status === "open") && !(out.game === "towers" && out.status === "open") && (
+      {out && game !== "multi-hot-5" && game !== "foxy-hot-20" && game !== "keno" && game !== "three_card_poker" && game !== "pai_gow_poker" && !(out.game === "hilo" && out.status === "open") && !(out.game === "tank" && out.status === "open") && !(out.game === "roadcross" && out.status === "open") && !(out.game === "towers" && out.status === "open") && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: "space-between" }}>
             <b>{headline(out)}</b>
