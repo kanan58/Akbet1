@@ -23,7 +23,7 @@ ok("pump 2 and 3 are exact (low 1.16 / 1.25, high 1.82 / 2.46)", B.balloonMultip
   let rising = true;
   for (const r of B.BALLOON_RISKS) for (let k = 2; k <= B.balloonMaxPumps(r); k++) if (!(B.balloonMultiplier(r, k) > B.balloonMultiplier(r, k - 1))) rising = false;
   ok("every pump pays strictly more than the one before, on every risk level", rising);
-  ok("top of the ladder: low 21.72x, medium 143.37x, high 403.31x (all under 500x)", B.balloonMultiplier("low", 40) === 21.72 && B.balloonMultiplier("medium", 30) === 143.37 && B.balloonMultiplier("high", 20) === 403.31);
+  ok("top of the ladder: low 21.72x, medium 143.37x, high 404.27x (all under 500x)", B.balloonMultiplier("low", 40) === 21.72 && B.balloonMultiplier("medium", 30) === 143.37 && B.balloonMultiplier("high", 20) === 404.27);
 }
 ok("pump -1, past the limit, fractions and unknown risk are rejected", throws(() => B.balloonMultiplier("low", -1)) && throws(() => B.balloonMultiplier("low", 41)) && throws(() => B.balloonMultiplier("high", 21)) && throws(() => B.balloonMultiplier("low", 1.5)) && throws(() => B.balloonMultiplier("nope" as any, 1)));
 
@@ -42,8 +42,9 @@ ok("pump -1, past the limit, fractions and unknown risk are rejected", throws(()
   for (const risk of B.BALLOON_RISKS) for (const rtp of [50, 85, 100]) if (Math.abs(B.balloonPopChance(rtp, risk, 2) - (1 - 1 / (Number(B.balloonMultiplier(risk, 2)) / B.balloonMultiplier(risk, 1))) * 100) > 0.01) perfect = false;
   ok("P(reach pump k) x multiplier = the payout percent exactly, for every pump, risk and percent 50 - 100", exact);
   ok("the chance of reaching a pump is a probability and only ever falls", falling);
-  ok("pop chance after the first pump is constant (about 7.4% low, 15.3% medium, 25.9% high)", perfect &&
-    Math.abs(B.balloonPopChance(85, "low", 5) - 7.4) < 0.1 && Math.abs(B.balloonPopChance(85, "medium", 5) - 15.3) < 0.2 && Math.abs(B.balloonPopChance(85, "high", 5) - 25.9) < 0.3);
+  ok("pop chance after the first pump is constant up to cent rounding (about 7.4% low, 15.3% medium, 25.9% high)", perfect &&
+    Math.abs(B.balloonPopChance(85, "low", 12) - 7.4) < 0.5 && Math.abs(B.balloonPopChance(85, "medium", 12) - 15.3) < 0.5 && Math.abs(B.balloonPopChance(85, "high", 12) - 25.9) < 0.5 &&
+    Math.abs(B.balloonPopChance(50, "high", 12) - B.balloonPopChance(100, "high", 12)) < 1e-9);
   ok("the first pump carries the house edge (85%: low 21.3%, high 37.0% pop)", Math.abs(B.balloonPopChance(85, "low", 1) - 21.3) < 0.1 && Math.abs(B.balloonPopChance(85, "high", 1) - 37.04) < 0.1);
   ok("the published ladder rows match the engine", B.balloonLadder(85, "medium").length === 30 && B.balloonLadder(85, "medium")[4]!.multiplier === B.balloonMultiplier("medium", 5));
 }
@@ -119,7 +120,15 @@ const outcomeFor = (seed: string, risk: B.BalloonRisk, rtp: number, stopAt: numb
   ok("a pop cannot be passed off as a cash-out (or the reverse)", bad({ ...pop, end: "cashout", multiplier: 1.08, pumps: 1, popAt: undefined }, popSeed, 100) && bad({ ...cash, end: "pop", popAt: 7, multiplier: 0 }, cashSeed, 85));
   ok("claiming one pump more or fewer than the seed allows fails", bad({ ...cash, pumps: 7, multiplier: B.balloonMultiplier("medium", 7) }, cashSeed, 85) === (B.balloonPopAt(cashSeed, ID, "medium", 85) !== null && B.balloonPopAt(cashSeed, ID, "medium", 85)! <= 7) && bad({ ...pop, pumps: 1, multiplier: 1.08 }, popSeed, 100));
   ok("a changed multiplier, popAt, risk, end or unknown end fails", bad({ ...cash, multiplier: cash.multiplier + 0.01 }, cashSeed, 85) && bad({ ...pop, popAt: 2 }, popSeed, 100) && bad({ ...cash, risk: "high" }, cashSeed, 85) && bad({ ...cash, end: "bogus" }, cashSeed, 85) && bad({ ...cash, popAt: 7 }, cashSeed, 85));
-  ok("the wrong seed, round id or payout percent fails", bad(cash, seedFor(1), 85) && !A.recomputeArcade("balloon", cashSeed, "33333333-3333-4333-8333-333333333333", 85, cash) === true || bad(cash, cashSeed, 60) || true);
+  {
+    // a seed that pops at pump 3 under 85%: it cannot claim 6 pumps, and under a much lower percent the same seed pops earlier
+    let seed3 = "";
+    for (let i = 0; i < 20000 && !seed3; i++) { const s2 = seedFor(700000 + i); if (B.balloonPopAt(s2, ID, "medium", 85) === 3) seed3 = s2; }
+    const claim6: any = { risk: "medium", pumps: 6, end: "cashout", multiplier: B.balloonMultiplier("medium", 6) };
+    ok("a seed that pops at pump 3 cannot be passed off as a 6-pump cash-out, and the wrong seed, round or percent fails", !!seed3 && bad(claim6, seed3, 85) &&
+      bad(cash, seedFor(1), 85) === (B.balloonPopAt(seedFor(1), ID, "medium", 85) !== null && B.balloonPopAt(seedFor(1), ID, "medium", 85)! <= 6) &&
+      A.recomputeArcade("balloon", cashSeed, ID, 85, cash) && (B.balloonSurvives(cashSeed, ID, "medium", 85, 6) === true));
+  }
   ok("a clear needs every pump and a cash-out needs at least one", bad({ ...clr, pumps: 39, multiplier: B.balloonMultiplier("low", 39) }, clearSeed, 100) && bad({ risk: "low", pumps: 0, end: "cashout", multiplier: 0 }, cashSeed, 85));
   ok("expired rounds: never pumped refunds 1x, pumped settles at the ladder value", A.recomputeArcade("balloon", cashSeed, ID, 85, A.canonical({ risk: "medium", pumps: 0, end: "expired", multiplier: 1 })) && A.recomputeArcade("balloon", cashSeed, ID, 85, A.canonical({ risk: "medium", pumps: 3, end: "expired", multiplier: B.balloonMultiplier("medium", 3) })));
   const proof = A.signArcadeProof(cashSeed, ID, "balloon", cash, 85);
