@@ -44,6 +44,7 @@ jobs:
       - run: npm run test:auth
       - run: npm run test:crash
       - run: npm run test:art
+      - run: npm run test:nav
       - run: npm run build
         env: # dummy, public-style values: only proves the static export builds
           NEXT_PUBLIC_API_URL: https://api.example.invalid
@@ -83,6 +84,7 @@ jobs:
       - run: npm run test:crashlive
         if: ${{ !cancelled() }}
       - run: npm run test:games
+      - run: npm run test:support
         if: ${{ !cancelled() }}
       - run: npm run test:pay
         if: ${{ !cancelled() }}

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/firebase";
+import SupportInbox from "../support/SupportInbox";
+import { codeOf, tr } from "../../lib/supportI18n";
 import {
   Badge,
   EmptyState,
@@ -451,6 +453,7 @@ export default function SubAdminDashboard() {
     ["Sports", t("sports")],
     ["Alerts", t("alerts")],
     ["Daily", t("reconciliation")],
+    ["Support", tr(codeOf(lang), "s_title")],
   ] as const;
 
   return (
@@ -479,6 +482,7 @@ export default function SubAdminDashboard() {
       {tab === "Sports" && <SportsTab lang={lang} />}
       {tab === "Alerts" && <AlertsTab lang={lang} />}
       {tab === "Daily" && <ReconciliationTab lang={lang} />}
+      {tab === "Support" && <SupportInbox lang={lang} />}
     </main>
   );
 }
