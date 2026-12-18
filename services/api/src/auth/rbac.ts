@@ -172,6 +172,7 @@ const SUB_ADMIN_ALLOWED_WRITES: RegExp[] = [
   /^\/(ops|sub-admin)\/users\/[0-9a-fA-F-]{36}\/freeze$/,
   /^\/(ops|sub-admin)\/alerts\/[^/]+\/resolve$/,
   /^\/(ops|sub-admin)\/sports\/events\/[^/]+\/suspend$/,
+  /^\/support\/staff\/threads\/\d+\/(messages|claim|status)$/,   // support tickets: reply, internal note, take, status (chat only, never money)
   /^\/me\/(profile|change-password|prompt-code)$/,   // their own profile, password and invite code (never anyone else's)
 ];
 

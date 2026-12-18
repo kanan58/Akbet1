@@ -18,6 +18,7 @@ import { agentRouter as newAgentRouter } from "./routes/agent.js";
 import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
+import { supportCustomerRouter, supportStaffRouter } from "./support/routes.js";
 import { profileRouter } from "./routes/profile.js";
 import { vipMeRouter, vipAdminRouter } from "./vip/routes.js";
 import { expireStaleRounds } from "./games/play.js";
@@ -200,6 +201,9 @@ app.post("/admin/freeze", staffNetwork, requireRole("super_admin", "sub_admin"),
 });
 
 app.use("/pay", perUser(60), payRouter);
+// Support chat (deposit / withdrawal help). Tickets and messages only: nothing here can change a balance.
+app.use("/support/my", perUser(60), requireRole("customer"), supportCustomerRouter);
+app.use("/support/staff", staffNetwork, perUser(120), requireRole("agent", "sub_admin", "super_admin"), supportStaffRouter);
 // The old /customer/deposits and /customer/withdrawals routes are removed on purpose: they skipped the turnover rule,
 // withdrawal limits, PIN, wallet lock and payout checks. All money movement goes through /pay (the audited path).
 app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);
