@@ -41,7 +41,7 @@ async function dedupResponse(c: PoolClient, userId: string, existing: any) {
 // completely (nothing is charged twice). Instead of an error, the loser now gets the winner's stored result.
 export async function playInstant(
   userId: string,
-  game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5",
+  game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5" | "foxy-hot-20",
   amount: number,
   params: any,
   idempotencyKey?: string,
@@ -63,7 +63,7 @@ export async function playInstant(
 
 async function playInstantOnce(
   userId: string,
-  game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5",
+  game: "dice" | "coinflip" | "wheel" | "plinko" | "multi-hot-5" | "foxy-hot-20",
   amount: number,
   params: any,
   idempotencyKey?: string,
@@ -83,6 +83,7 @@ async function playInstantOnce(
       : game === "coinflip" ? E.coinflip(s.rtp, params.pick)
       : game === "wheel" ? E.wheel(s.rtp)
       : game === "plinko" ? E.plinko(s.rtp, E.isPlinkoRows(params?.rows) && E.isPlinkoRisk(params?.risk) ? { rows: params.rows, risk: params.risk } : undefined)
+      : game === "foxy-hot-20" ? E.foxyHot20(s.rtp)
       : E.multiHot5(s.rtp);
 
     const payout = Math.min(money(amount * out.multiplier), s.maxPayout); // published max win

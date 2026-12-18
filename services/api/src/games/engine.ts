@@ -326,3 +326,126 @@ export function multiHot5(rtp: number) {
     },
   };
 }
+
+// ---------- Foxy Hot 20: 5 reels x 3 rows, 20 fixed paylines, the fox is WILD ----------
+// Every one of the 15 cells is drawn on the server with crypto randomInt. A line pays left to right from reel 1 (3, 4 or 5 in a row).
+// WILD (the fox) replaces every fruit / bell / 7 and also pays by itself. Each line bets stake / 20.
+export const FOXY_SYMBOLS = ["wild", "seven", "bell", "melon", "grapes", "plum", "orange", "lemon", "cherry"] as const;
+export type FoxySymbol = (typeof FOXY_SYMBOLS)[number];
+export const FOXY_REELS = 5;
+export const FOXY_ROWS = 3;
+
+/** Weight of each symbol on every cell (total 100). */
+const FOXY_WEIGHT: Record<FoxySymbol, number> = { wild: 4, seven: 4, bell: 7, melon: 9, grapes: 11, plum: 14, orange: 16, lemon: 17, cherry: 18 };
+const FOXY_TOTAL = 100;
+
+/** The 20 paylines: the row (0 = top, 1 = middle, 2 = bottom) read on reels 1 to 5. */
+export const FOXY_LINES: ReadonlyArray<readonly [number, number, number, number, number]> = [
+  [1, 1, 1, 1, 1], [0, 0, 0, 0, 0], [2, 2, 2, 2, 2], [0, 1, 2, 1, 0], [2, 1, 0, 1, 2],
+  [0, 0, 1, 0, 0], [2, 2, 1, 2, 2], [1, 2, 2, 2, 1], [1, 0, 0, 0, 1], [1, 2, 1, 0, 1],
+  [1, 0, 1, 2, 1], [0, 1, 1, 1, 0], [2, 1, 1, 1, 2], [0, 1, 0, 1, 0], [2, 1, 2, 1, 2],
+  [1, 1, 0, 1, 1], [1, 1, 2, 1, 1], [0, 0, 2, 0, 0], [2, 2, 0, 2, 2], [0, 2, 2, 2, 0],
+];
+
+/** Pay for 3 / 4 / 5 in a row as a multiple of the LINE bet, before the RTP scaling below (the scaling is about 1.0 at 85%). */
+const FOXY_BASE: Record<FoxySymbol, readonly [number, number, number]> = {
+  wild: [120, 480, 2400],
+  seven: [72, 300, 1200],
+  bell: [48, 144, 480],
+  melon: [30, 96, 300],
+  grapes: [22, 72, 240],
+  plum: [14, 48, 144],
+  orange: [12, 36, 108],
+  lemon: [7, 24, 72],
+  cherry: [6, 18, 54],
+};
+export type FoxyTable = Record<FoxySymbol, [number, number, number]>;
+
+export interface FoxyLineWin { symbol: FoxySymbol; count: number; wilds: number; lineMultiplier: number }
+
+/** What one payline pays (x line bet), or null. Wild substitutes for the first fruit it meets; a run of wilds also pays as wild; the better one counts. */
+export function foxyLineWin(syms: readonly FoxySymbol[], table: Record<FoxySymbol, readonly number[]>): FoxyLineWin | null {
+  let lead = 0;
+  while (lead < syms.length && syms[lead] === "wild") lead++;
+  let best: FoxyLineWin | null = null;
+  if (lead >= 3) best = { symbol: "wild", count: lead, wilds: lead, lineMultiplier: table.wild[lead - 3] };
+  if (lead < syms.length) {
+    const base = syms[lead];
+    let n = lead;
+    while (n < syms.length && (syms[n] === base || syms[n] === "wild")) n++;
+    if (n >= 3) {
+      const m = table[base][n - 3];
+      if (!best || m > best.lineMultiplier) {
+        best = { symbol: base, count: n, wilds: syms.slice(0, n).filter((s) => s === "wild").length, lineMultiplier: m };
+      }
+    }
+  }
+  return best;
+}
+
+/** Exact expected return (fraction of the stake) of a paytable: all 9^5 line outcomes weighted by their chance. Every line has the same odds. */
+export function foxyHotExpectedReturn(table: Record<FoxySymbol, readonly number[]>): number {
+  const n = FOXY_SYMBOLS.length;
+  const total = Math.pow(n, FOXY_REELS);
+  let ev = 0;
+  for (let i = 0; i < total; i++) {
+    let x = i, p = 1;
+    const syms: FoxySymbol[] = [];
+    for (let k = 0; k < FOXY_REELS; k++) {
+      const d = x % n;
+      x = (x - d) / n;
+      syms.push(FOXY_SYMBOLS[d]);
+      p *= FOXY_WEIGHT[FOXY_SYMBOLS[d]] / FOXY_TOTAL;
+    }
+    const w = foxyLineWin(syms, table);
+    if (w) ev += p * w.lineMultiplier;
+  }
+  return ev;
+}
+
+let foxyUnitEv = 0;
+const foxyTables = new Map<number, FoxyTable>();
+
+/** The paytable for an RTP setting: the base pays scaled so the exact expected return lands just under rtp% (cent rounding never pays more). */
+export function foxyHotTable(rtp: number): FoxyTable {
+  const hit = foxyTables.get(rtp);
+  if (hit) return hit;
+  if (!foxyUnitEv) foxyUnitEv = foxyHotExpectedReturn(FOXY_BASE);
+  const k = Math.max(0, rtp / 100 / foxyUnitEv);
+  const out = {} as FoxyTable;
+  for (const s of FOXY_SYMBOLS) out[s] = [floor2(FOXY_BASE[s][0] * k), floor2(FOXY_BASE[s][1] * k), floor2(FOXY_BASE[s][2] * k)];
+  foxyTables.set(rtp, out);
+  return out;
+}
+
+function drawFoxySymbol(): FoxySymbol {
+  let roll = randomInt(0, FOXY_TOTAL);
+  for (const s of FOXY_SYMBOLS) {
+    if (roll < FOXY_WEIGHT[s]) return s;
+    roll -= FOXY_WEIGHT[s];
+  }
+  return "cherry";
+}
+
+export function foxyHot20(rtp: number) {
+  const table = foxyHotTable(rtp);
+  const grid: FoxySymbol[][] = Array.from({ length: FOXY_ROWS }, () => Array.from({ length: FOXY_REELS }, drawFoxySymbol)); // grid[row][reel]
+  const lines: Array<{ lineIndex: number; rows: number[]; symbol: FoxySymbol; count: number; wilds: number; lineMultiplier: number }> = [];
+  let total = 0;
+  FOXY_LINES.forEach((rows, lineIndex) => {
+    const w = foxyLineWin(rows.map((r, reel) => grid[r][reel]), table);
+    if (!w) return;
+    lines.push({ lineIndex, rows: [...rows], symbol: w.symbol, count: w.count, wilds: w.wilds, lineMultiplier: w.lineMultiplier });
+    total += w.lineMultiplier;
+  });
+  return {
+    multiplier: floor2(total / FOXY_LINES.length), // each line bets stake / 20
+    detail: {
+      ver: 1,
+      grid,
+      lines,
+      wildWin: lines.some((l) => l.wilds > 0), // the fox helped complete a win
+      paytable: table,
+    },
+  };
+}

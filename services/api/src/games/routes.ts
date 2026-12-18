@@ -120,6 +120,17 @@ gamesRouter.post("/multi-hot-5", async (req, res) => {
   const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
   res.json(await G.playInstant(uid(req), "multi-hot-5", b.amount, {}, b.idempotencyKey));
 });
+// Foxy Hot 20: 5 reels x 3 rows, 20 fixed paylines, fox Wild. The server draws all 15 cells, evaluates every line and settles the payout
+// like every instant game (same wallet, idempotency key and HMAC round proof). Kill switch: DISABLED_GAMES="foxy-hot-20".
+gamesRouter.get("/foxy-hot-20/paytable", async (_req, res) => {
+  const { rtp, maxPayout } = await arcadeInfo("foxy-hot-20");
+  res.set("Cache-Control", "private, max-age=30");
+  res.json({ symbols: E.FOXY_SYMBOLS, lines: E.FOXY_LINES, paytable: E.foxyHotTable(rtp), ...(maxPayout !== undefined ? { maxPayout } : {}) });
+});
+gamesRouter.post("/foxy-hot-20", async (req, res) => {
+  const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
+  res.json(await G.playInstant(uid(req), "foxy-hot-20", b.amount, {}, b.idempotencyKey));
+});
 
 gamesRouter.post("/crash/start", async (req, res) => {
   const b = z.object({ amount, idempotencyKey: idem }).parse(req.body);
