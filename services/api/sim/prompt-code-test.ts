@@ -182,7 +182,8 @@ await t("promptCode and prompt_code spellings are both read from the body", () =
 const src = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 await t("register/start and register/verify both enforce the gate; role stays 'customer'; inviter stored server-side", () => {
   const s = src("../src/auth/authPublic.ts");
-  assert.equal((s.match(/resolveRegistrationReferral\(/g) ?? []).length, 2, "gate at /start and again at /verify");
+  assert.equal((s.match(/resolveRegistrationReferral\(/g) ?? []).length, 3, "gate at /start, before the one-time code is spent, and again when the account is created");
+  assert.ok(s.indexOf("await precheckInvite(b.challengeId)") > 0 && s.indexOf("await precheckInvite(b.challengeId)") < s.indexOf("await verifyOtp(b.challengeId"), "the invite code is checked before verifyOtp consumes the code");
   assert.equal((s.match(/guardSignupBody\(req\.body\)/g) ?? []).length, 2);
   assert.match(s, /referred_by_user_id\)\s*\n?\s*values[^]*'customer', \$8\)/);
   assert.match(s, /referral\.referredByUserId\]\)/);
