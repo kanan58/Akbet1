@@ -94,6 +94,44 @@ export interface RoadResult {
 /** One row of GET /games/roadcross/config (ladders[risk]). */
 export interface RoadLadderRow { lane: number; surviveChance: number; clearChance: number; multiplier: number }
 
+// ---- Balloon (server views: services/api/src/games/balloon.ts balloonOpenView / balloonPlay settlement) ----
+export type BalloonRisk = "low" | "medium" | "high";
+export interface BalloonNextView { pump: number; popChance: number; multiplier: number }
+/** Open round, as returned by /games/balloon/start, /pump (while the balloon holds) and /games/active. */
+export interface BalloonRoundView {
+  roundId: string;
+  game: "balloon";
+  status: "open";
+  bet: number;
+  risk: BalloonRisk;
+  pumps: number;            // pumps survived so far
+  maxPumps: number;         // 40 low / 30 medium / 20 high
+  multiplier: number;       // current cash-out multiplier, 0 before the first pump
+  canCashout: boolean;
+  next: BalloonNextView | null;
+  seedHash: string;
+  balance?: string | number;
+}
+/** Finished round: a pop, a cash-out, a full balloon ("clear"), the max win reached ("cap") or an abandoned round ("expired"). */
+export interface BalloonResult {
+  roundId: string;
+  game: "balloon";
+  status: "won" | "lost" | "push";
+  won: boolean;
+  push: boolean;
+  bet: number;
+  payout: number;
+  multiplier: number;
+  pumps: number;
+  risk: BalloonRisk;
+  end: "pop" | "cashout" | "clear" | "cap" | "expired";
+  popAt?: number;           // the pump that popped it (only after a pop)
+  proof?: { seedHash?: string; rtpUsed?: number } & Record<string, unknown>;
+  balance?: string | number;
+}
+/** One row of GET /games/balloon/config (ladders[risk]). */
+export interface BalloonLadderRow { pump: number; multiplier: number; popChance: number; clearChance: number }
+
 // ---------- Keno ----------
 export type Lang = "en" | "am";
 
