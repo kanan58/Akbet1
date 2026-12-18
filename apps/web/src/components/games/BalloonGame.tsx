@@ -186,7 +186,8 @@ export default function BalloonGame({ amount, busy, disabled, lang, round, onSta
 
       <div className="bp-risks" role="group" aria-label={tx.risk}>
         {RISKS.map((r) => {
-          const top = ladders?.[r]?.[ladders[r].length - 1]?.multiplier;
+          const rows = ladders?.[r];
+          const top = rows && rows.length ? rows[rows.length - 1].multiplier : 0;
           return (
             <button key={r} type="button" className="bp-risk" aria-pressed={curRisk === r} disabled={stakeLocked} onClick={() => setRisk(r)}>
               {tx[r]}{top ? <small>{tx.upTo} {fmtX(top)}</small> : null}
