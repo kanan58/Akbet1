@@ -183,6 +183,7 @@ export default function FoxyHot20Game(props: FoxyProps) {
   const [turbo, setTurbo] = useState(() => readPref(PREF_TURBO, false));
   const [auto, setAuto] = useState(false);
   const [hist, setHist] = useState<{ win: boolean; m: number }[]>([]);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [pt, setPt] = useState<Record<string, number[]> | null>(null);
 
   const lock = useRef(false);        // synchronous guard against rapid taps
@@ -370,7 +371,13 @@ export default function FoxyHot20Game(props: FoxyProps) {
       </div>
 
       <div className="fx-cab">
-        <div className="fx-marquee"><b>FOXY HOT</b><i>20</i></div>
+        <div className="fx-marquee">
+          {logoFailed ? (
+            <><b>FOXY HOT</b><i>20</i></>
+          ) : (
+            <img className="fx-logo" src="/images/foxy-hot-20.webp" alt="Foxy Hot 20" width={120} height={119} decoding="async" onError={() => setLogoFailed(true)} />
+          )}
+        </div>
         <div className="fx-reels" role="group" aria-label={s.reels}>
           {cols.map((col, r) => (
             <div className="fx-reel" key={r}>
