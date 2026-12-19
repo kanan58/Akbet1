@@ -51,6 +51,8 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
           />
         ) : id === "foxy-hot-20" && !failed ? (
           <span className="gt-logo"><img src="/images/foxy-hot-20.webp" alt="Foxy Hot 20" width={120} height={119} loading={priority ? "eager" : "lazy"} decoding="async" onError={() => setFailed(true)} /></span>
+        ) : id === "three_card_poker" && !failed ? (
+          <span className="gt-logo"><img src="/images/three-card-poker.webp" alt="Three Card Poker" width={120} height={120} loading={priority ? "eager" : "lazy"} decoding="async" onError={() => setFailed(true)} /></span>
         ) : id === "towers" ? (
           <span className="gt-logo"><img src="/images/towers/logo.webp" alt="" width={126} height={150} loading={priority ? "eager" : "lazy"} decoding="async" style={{ width: "100%", height: "100%", objectFit: "contain" }} /></span>
         ) : id === "roadcross" ? (
