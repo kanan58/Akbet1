@@ -1,0 +1,84 @@
+/* Sportsbook / casino lobby layer: sticky app bar, promo banner, category pills, game grid and match rows.
+   Theme tokens from globals.css (dark + gold; light theme works too). No images, no web fonts, plain rgba (no color-mix). Lite mode switches animation off. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.brand-xs { width: 64px; }
+
+/* ---- sticky app bar ---- */
+.appbar { position: sticky; top: 0; z-index: 40; background: var(--bg-surface); border-bottom: 1px solid var(--border-subtle); padding-top: env(safe-area-inset-top, 0px); box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25); }
+.appbar-in { display: flex; align-items: center; gap: 6px; max-width: 1080px; margin: 0 auto; padding: 6px 10px; min-height: 52px; }
+.appbar-logo { display: block; flex: none; line-height: 0; }
+.appbar-sp { flex: 1; min-width: 0; }
+.bal-pill { display: grid; gap: 1px; line-height: 1.1; padding: 4px 10px; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-elevated); min-width: 0; max-width: 40vw; color: var(--text-primary); text-decoration: none; }
+.bal-pill:hover { text-decoration: none; border-color: var(--accent-emerald); }
+.bal-pill small { font-size: 9px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary, #94a3b8); }
+.bal-pill b { font-size: 14px; color: var(--accent-emerald); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-pill { width: 64px; height: 16px; margin-top: 2px; }
+.dep-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 12px; border-radius: 12px; font-weight: 900; font-size: 13px; text-decoration: none; white-space: nowrap; background: var(--accent-gold); color: var(--accent-gold-ink); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); transition: transform 0.1s; }
+.dep-btn:hover { text-decoration: none; filter: brightness(1.06); }
+.dep-btn:active { transform: scale(0.96); }
+.appbar-av { width: 36px; height: 36px; flex: none; }
+.appbar .btn.small { min-height: 40px; }
+@media (max-width: 340px) { .appbar-in { gap: 4px; padding: 6px 6px; } .dep-btn { padding: 0 9px; } }
+
+/* ---- lobby width: wider on desktop for the home and sports screens ---- */
+@media (min-width: 900px) { .wrap.lobby { max-width: 1080px; } }
+
+/* ---- promo banner: CSS-only cross-fade (3 slides x 5 s), paused on hover / focus, first slide only in lite mode ---- */
+.promo { position: relative; display: grid; margin: 0 0 12px; border-radius: 18px; overflow: hidden; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); }
+.promo-s { grid-area: 1 / 1; display: grid; align-content: center; justify-items: start; gap: 4px; padding: 14px 16px 22px; min-height: 120px; color: #fff; opacity: 0; visibility: hidden; animation: promo-cycle 15s infinite; }
+.promo-s:first-child { opacity: 1; visibility: visible; }
+.promo-s b { font-size: 18px; letter-spacing: -0.01em; }
+.promo-s span { font-size: 13px; opacity: 0.9; max-width: 34em; }
+.promo-s.s1 { background: linear-gradient(120deg, #3b2a05, #7c2d12); }
+.promo-s.s2 { background: linear-gradient(120deg, #052e1b, #14532d); animation-delay: 5s; }
+.promo-s.s3 { background: linear-gradient(120deg, #0f172a, #1e3a8a); animation-delay: 10s; }
+.promo-cta { margin-top: 6px; }
+@keyframes promo-cycle { 0% { opacity: 0; visibility: hidden; } 3% { opacity: 1; visibility: visible; } 30% { opacity: 1; visibility: visible; } 36% { opacity: 0; visibility: hidden; } 100% { opacity: 0; visibility: hidden; } }
+.promo:hover .promo-s, .promo:focus-within .promo-s, .promo:hover .promo-dots i, .promo:focus-within .promo-dots i { animation-play-state: paused; }
+.promo-dots { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.promo-dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: 0.35; animation: promo-dot 15s infinite; }
+.promo-dots i:nth-child(2) { animation-delay: 5s; }
+.promo-dots i:nth-child(3) { animation-delay: 10s; }
+.promo-dots i:first-child { opacity: 1; }
+@keyframes promo-dot { 0% { opacity: 0.35; } 3% { opacity: 1; } 30% { opacity: 1; } 36% { opacity: 0.35; } 100% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .promo-s, .promo-dots i { animation: none; } }
+
+/* ---- category pills ---- */
+.lobby-pills { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -2px 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.lobby-pills::-webkit-scrollbar { display: none; }
+.lp { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-weight: 800; font-size: 13px; text-decoration: none; cursor: pointer; transition: transform 0.1s; }
+.lp:hover { text-decoration: none; }
+.lp:active:not([aria-disabled="true"]) { transform: scale(0.95); }
+.lp.on { background: var(--accent-gold); border-color: var(--accent-gold); color: var(--accent-gold-ink); }
+.lp.link:hover { border-color: var(--accent-emerald); }
+.lp[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.lp i { font-style: normal; font-size: 9px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: var(--accent-emerald); color: #052e1b; }
+
+/* ---- game grid: 2 columns on phones, 4 from 640px, 5 from 1000px ---- */
+.gt-wrap .gt-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 640px) { .gt-wrap .gt-grid { grid-template-columns: repeat(4, 1fr); gap: 12px; } }
+@media (min-width: 1000px) { .gt-wrap .gt-grid { grid-template-columns: repeat(5, 1fr); } }
+.gt-wrap .gt-name { font-size: 13px; font-weight: 800; }
+.gt-main:active .gt-media { box-shadow: 0 0 0 2px var(--accent-emerald), 0 0 14px rgba(46, 229, 157, 0.35), inset 0 0 0 1.5px rgba(255, 255, 255, 0.3); }
+
+/* ---- sportsbook: compact match rows, 1 / X / 2 odds buttons ---- */
+.mlist { display: grid; gap: 8px; margin-bottom: 12px; }
+@media (min-width: 900px) { .mlist { grid-template-columns: 1fr 1fr; } }
+.mrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--bg-surface); }
+.mrow-top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--text-secondary, #94a3b8); }
+.mrow-top .lg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.when { flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-subtle); font-weight: 800; font-variant-numeric: tabular-nums; }
+.when.soon { border-color: var(--accent-emerald); color: var(--accent-emerald); }
+.mt { display: grid; gap: 3px; min-width: 0; font-size: 14px; font-weight: 800; }
+.mt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
+.mo .odd { min-height: 46px; padding: 4px 2px; display: grid; gap: 0; place-items: center; align-content: center; }
+.mo .odd span { font-size: 10px; font-weight: 700; opacity: 0.75; }
+.mo .odd.on span { opacity: 0.85; }
+.odd:active { box-shadow: 0 0 0 2px var(--accent-emerald); }
+.mrow .more { grid-column: 1 / -1; justify-self: start; }
+.mrow-more { grid-column: 1 / -1; }
+@media (max-width: 359px) { .mo { grid-template-columns: repeat(3, 48px); gap: 4px; } .mt { font-size: 13px; } }
+
+html[data-lite="1"] .appbar { box-shadow: none; }
+html[data-lite="1"] .promo { box-shadow: none; }
