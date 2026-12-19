@@ -44,6 +44,7 @@ const TEXT = {
 export default function ThreeCardPokerGame({ amount, busy, disabled, lang, lastOut, runBet, runAction, resume, onRoundUpdate, onSettled }: GameProps) {
   const s = TEXT[lang];
   const { muted, toggle, play } = useSfx();
+  const [logoFailed, setLogoFailed] = useState(false);
   const [hand, setHand] = useState<any>(null);   // open round as the server shows it (your cards only)
   const [res, setRes] = useState<any>(null);     // the settled round
   const [odds, setOdds] = useState<any>(null);
@@ -96,6 +97,11 @@ export default function ThreeCardPokerGame({ amount, busy, disabled, lang, lastO
       <style>{POKER_CSS}</style>
       <div className="zx-head"><span className="zx-tag">{s.title}</span><SfxToggle muted={muted} onToggle={toggle} lang={lang} /></div>
       <div className="zx-panel">
+        {logoFailed ? (
+          <div className="pk-logo-fb" role="img" aria-label="Three Card Poker">THREE CARD POKER</div>
+        ) : (
+          <img className="pk-logo" src="/images/three-card-poker.webp" alt="Three Card Poker" width={120} height={120} decoding="async" onError={() => setLogoFailed(true)} />
+        )}
         {res && (
           <div className={"zx-banner " + tone} role="status">
             <span>{s.result[res.result] ?? res.result}{res.multiplier > 0 && <small>{res.multiplier}x</small>}</span>
