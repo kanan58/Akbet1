@@ -205,6 +205,11 @@ app.use("/pay", perUser(60), payRouter);
 // Support chat (deposit / withdrawal help). Tickets and messages only: nothing here can change a balance.
 app.use("/support/my", perUser(60), requireRole("customer"), supportCustomerRouter);
 app.use("/support/staff", staffNetwork, perUser(120), requireRole("agent", "sub_admin", "super_admin"), supportStaffRouter);
+// /chat/* is the same support chat, scoped by role: customers get their own tickets, staff get the role-scoped inbox (+ PATCH /chat/threads/:id/assign).
+app.use("/chat", perUser(120), (req: Request, res: Response, next: NextFunction) => {
+  if (req.user?.role === "customer") return supportCustomerRouter(req, res, next);
+  return staffNetwork(req, res, (err?: unknown) => (err ? next(err) : requireRole("agent", "sub_admin", "super_admin")(req, res, (e2?: unknown) => (e2 ? next(e2) : supportStaffRouter(req, res, next)))));
+});
 // The old /customer/deposits and /customer/withdrawals routes are removed on purpose: they skipped the turnover rule,
 // withdrawal limits, PIN, wallet lock and payout checks. All money movement goes through /pay (the audited path).
 app.use("/agent", perUser(120), requireRole("agent"), newAgentRouter, agentRouter);

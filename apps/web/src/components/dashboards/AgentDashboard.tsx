@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/firebase";
+import SupportInbox from "../support/SupportInbox";
+import { codeOf, tr } from "../../lib/supportI18n";
 import { friendly } from "../../lib/authErrors";
 import {
   type AccentTone,
@@ -64,7 +66,7 @@ const L = {
 export default function AgentDashboard() {
   const { t, lang } = useLang();
   const l = L[lang];
-  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk" | "agentcoin">("queue");
+  const [tab, setTab] = useState<"queue" | "players" | "methods" | "history" | "coindesk" | "agentcoin" | "support">("queue");
   const [q, setQ] = useState<any>(null);
   const [methods, setMethods] = useState<any[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
@@ -190,6 +192,7 @@ export default function AgentDashboard() {
         </button>
         <button type="button" className={"tab" + (tab === "players" ? " on" : "")} onClick={() => setTab("players")}>{t("players")}</button>
         <button type="button" className={"tab" + (tab === "history" ? " on" : "")} onClick={() => setTab("history")}>{l.histTab}</button>
+        <button type="button" className={"tab" + (tab === "support" ? " on" : "")} onClick={() => setTab("support")}>{tr(codeOf(lang), "s_title")}</button>
         <button type="button" className={"tab" + (tab === "methods" ? " on" : "")} onClick={() => setTab("methods")}>{t("paymentMethods")}</button>
         <button type="button" className={"tab" + (tab === "coindesk" ? " on" : "")} onClick={() => setTab("coindesk")}>
           {lang === "en" ? "Coin Desk" : "የሳንቲም ጠረጴዛ"}
@@ -200,7 +203,7 @@ export default function AgentDashboard() {
       </div>
 
       {msg && <StatusNotice tone={msg.ok ? "emerald" : "coral"} message={msg.text} />}
-      {!q && tab !== "coindesk" && tab !== "agentcoin" && <LoadingState message={t("loading")} />}
+      {!q && tab !== "coindesk" && tab !== "agentcoin" && tab !== "support" && <LoadingState message={t("loading")} />}
 
       {q && tab === "queue" && (
         <>
@@ -448,6 +451,8 @@ export default function AgentDashboard() {
           </div>
         </>
       )}
+
+      {tab === "support" && <SupportInbox lang={lang} />}
 
       {tab === "agentcoin" && <AgentCoinCycle />}
 

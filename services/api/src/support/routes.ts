@@ -92,7 +92,7 @@ async function customerView(c: Q, threadId: number, customerId: string, after: n
   if (!t) return null;
   const msgs = (await c.query(
     `SELECT m.id, m.sender_role, m.body, m.bot_key, m.meta, m.created_at FROM support_messages m
-     WHERE m.thread_id = $1 AND m.id > $2 AND NOT m.internal ORDER BY m.id LIMIT 200`,
+     WHERE m.thread_id = $1 AND m.id > $2 AND NOT m.internal ORDER BY m.id LIMIT 50`,
     [threadId, after],
   )).rows;
   if (msgs.length) await c.query('UPDATE support_threads SET customer_read_upto = greatest(customer_read_upto, $2) WHERE id = $1', [threadId, msgs[msgs.length - 1].id]);
@@ -108,6 +108,13 @@ supportCustomerRouter.get('/threads/:id', async (req, res) => {
   const v = await customerView(pool, ticketIdOf(req), req.user!.id, afterOf(req));
   if (!v) throw new HttpError(404, 'Ticket not found', 'not_found');
   res.json(v);
+});
+
+/** Messages only (newest page after `after`, max 50, internal notes never included). Same scoping as the ticket view. */
+supportCustomerRouter.get('/threads/:id/messages', async (req, res) => {
+  const v = await customerView(pool, ticketIdOf(req), req.user!.id, afterOf(req));
+  if (!v) throw new HttpError(404, 'Ticket not found', 'not_found');
+  res.json({ status: v.thread.status, messages: v.messages });
 });
 
 const intakeSchema = z.object({
@@ -159,10 +166,10 @@ supportCustomerRouter.post('/threads', async (req, res) => {
   res.status(out.replay ? 200 : 201).json({ ...v, replay: out.replay });
 });
 
-const postSchema = z.object({ body: z.string().min(1).max(2000), clientKey: key });
+const postSchema = z.object({ body: z.string().min(1).max(R.CHAT_MAX, 'Message is too long'), clientKey: key });
 supportCustomerRouter.post('/threads/:id/messages', async (req, res) => {
   const b = postSchema.parse(req.body);
-  const text = Bot.cleanText(b.body, Bot.MAX_MESSAGE);
+  const text = Bot.cleanText(b.body, R.CHAT_MAX);
   if (!text) throw new HttpError(400, 'Message is empty', 'empty');
   const id = ticketIdOf(req), me = req.user!.id;
   const out = await withTx(async (c) => {
@@ -256,22 +263,32 @@ supportStaffRouter.get('/threads/:id', async (req, res) => {
   if (!t || !R.canView(u, t)) throw new HttpError(404, 'Ticket not found', 'not_found');   // not allowed looks the same as not there
   const msgs = (await pool.query(
     `SELECT m.id, m.sender_role, m.internal, m.body, m.bot_key, m.meta, m.created_at, coalesce(s.full_name, s.email) AS sender_name
-     FROM support_messages m LEFT JOIN users s ON s.id = m.sender_id WHERE m.thread_id = $1 AND m.id > $2 ORDER BY m.id LIMIT 200`, [id, after])).rows;
+     FROM support_messages m LEFT JOIN users s ON s.id = m.sender_id WHERE m.thread_id = $1 AND m.id > $2 ORDER BY m.id LIMIT 50`, [id, after])).rows;
   const linked = await linkedDetail(pool, t.linked_kind, t.linked_id);
   const { customer_id: _c, agent_id: _a, linked_id: _l, ...safe } = t as Record<string, any>;
   res.json({
     thread: { ...safe, mine: t.assigned_to === u.id, taken: t.assigned_to !== null, linked },
-    can: { post: R.canStaffPost(u, t), claim: R.canClaim(u, t) && t.assigned_to !== u.id, statuses: R.allowedStatuses(u, t) },
+    can: { post: R.canStaffPost(u, t), claim: R.canClaim(u, t) && t.assigned_to !== u.id, assign: R.canAssign(u, t), statuses: R.allowedStatuses(u, t) },
     messages: R.visibleTo(u.role, msgs).map((m) => ({
       id: m.id, from: m.sender_role, internal: m.internal, body: m.body, botKey: m.bot_key, meta: m.meta, name: m.sender_name, createdAt: m.created_at,
     })),
   });
 });
 
-const replySchema = z.object({ body: z.string().min(1).max(2000), internal: z.boolean().optional(), clientKey: key });
+supportStaffRouter.get('/threads/:id/messages', async (req, res) => {
+  const u = actorOf(req), id = ticketIdOf(req), after = afterOf(req);
+  const t = await staffThread(pool, id);
+  if (!t || !R.canView(u, t)) throw new HttpError(404, 'Ticket not found', 'not_found');
+  const msgs = (await pool.query(
+    `SELECT m.id, m.sender_role, m.internal, m.body, m.bot_key, m.meta, m.created_at, coalesce(s.full_name, s.email) AS sender_name
+     FROM support_messages m LEFT JOIN users s ON s.id = m.sender_id WHERE m.thread_id = $1 AND m.id > $2 ORDER BY m.id LIMIT 50`, [id, after])).rows;
+  res.json({ status: t.status, messages: R.visibleTo(u.role, msgs).map((m) => ({ id: m.id, from: m.sender_role, internal: m.internal, body: m.body, botKey: m.bot_key, meta: m.meta, name: m.sender_name, createdAt: m.created_at })) });
+});
+
+const replySchema = z.object({ body: z.string().min(1).max(R.CHAT_MAX, 'Message is too long'), internal: z.boolean().optional(), clientKey: key });
 supportStaffRouter.post('/threads/:id/messages', async (req, res) => {
   const b = replySchema.parse(req.body);
-  const text = Bot.cleanText(b.body, Bot.MAX_MESSAGE);
+  const text = Bot.cleanText(b.body, R.CHAT_MAX);
   if (!text) throw new HttpError(400, 'Message is empty', 'empty');
   const u = actorOf(req), id = ticketIdOf(req), internal = !!b.internal;
   if (internal && !R.canWriteInternal(u.role)) throw new HttpError(403, 'Forbidden');
@@ -332,4 +349,35 @@ supportStaffRouter.patch('/threads/:id/status', async (req, res) => {
     await audit(c, u.id, 'support_status', String(id), { from: t.status, to: b.status });
   });
   res.json({ ok: true, status: b.status });
+});
+
+/** The Sub-Agent desk: who a ticket can be handed to (id and display name only). Read-only. */
+supportStaffRouter.get('/assignees', async (_req, res) => {
+  const { rows } = await pool.query(`SELECT id, coalesce(full_name, email, phone) AS name FROM users WHERE role = 'sub_admin' AND status::text <> 'frozen' ORDER BY name LIMIT 50`);
+  res.json({ assignees: rows });
+});
+
+/** Hand a ticket to the Sub-Agent desk (a sub_admin). Tickets and audit rows only: no wallet, ledger or request table is touched. */
+const assignSchema = z.object({ assigneeId: z.string().uuid().optional(), note: z.string().max(R.CHAT_MAX).optional() });
+supportStaffRouter.patch('/threads/:id/assign', async (req, res) => {
+  const b = assignSchema.parse(req.body ?? {});
+  const u = actorOf(req), id = ticketIdOf(req);
+  const note = b.note ? Bot.cleanText(b.note, Bot.MAX_MESSAGE) : '';
+  const out = await withTx(async (c) => {
+    const t = (await c.query('SELECT id, customer_id, agent_id, assigned_to, status FROM support_threads WHERE id = $1 FOR UPDATE', [id])).rows[0] as R.Ticket | undefined;
+    if (!t || !R.canView(u, t)) throw new HttpError(404, 'Ticket not found', 'not_found');
+    if (!R.canAssign(u, t)) throw new HttpError(403, 'You cannot hand over this ticket', 'cannot_assign');
+    const target = b.assigneeId ?? (R.isAssignee(u.role) ? u.id : null);
+    if (!target) throw new HttpError(400, 'Choose a Sub-Agent to hand this ticket to', 'assignee_required');
+    const a = (await c.query('SELECT id, role FROM users WHERE id = $1', [target])).rows[0];
+    if (!a || !R.isAssignee(String(a.role))) throw new HttpError(400, 'Tickets can only be handed to a Sub-Agent', 'bad_assignee');
+    await c.query(
+      `UPDATE support_threads SET assigned_to = $2, status = CASE WHEN status = 'OPEN' THEN 'IN_REVIEW' ELSE status END, updated_at = now(), last_message_at = now() WHERE id = $1`,
+      [id, target],
+    );
+    await addMessage(c, id, { senderId: u.id, role: u.role, body: note || 'Handed to the Sub-Agent desk.', internal: true, meta: { assigned_to: target } });
+    await audit(c, u.id, 'support_assign', String(id), { from: t.assigned_to, to: target });
+    return { assignedTo: target as string };
+  });
+  res.json({ ok: true, ...out });
 });

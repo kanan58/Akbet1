@@ -4,6 +4,9 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { api, auth, wakingStore } from "./lib/firebase";
+import { useSupportBadge } from "./lib/useSupportBadge";
+import { codeOf, tr } from "./lib/supportI18n";
+import "./components/support/support.css";
 import { friendly } from "./lib/authErrors";
 import {
   type AccentTone,
@@ -47,7 +50,7 @@ export const logout = async () => { await auth.signOut(); location.href = "/"; }
 // ---------- language (English / Amharic) ----------
 const DICT: Record<"en" | "am", Record<string, string>> = {
   en: {
-    home: "Home", sports: "Sports", games: "Games", wallet: "Wallet", history: "History", balance: "Balance",
+    home: "Home", sports: "Sports", games: "Games", wallet: "Wallet", history: "History", chat: "Chat", balance: "Balance",
     deposit: "Deposit", withdraw: "Withdraw", play: "Play", logout: "Log out", refresh: "Refresh",
     popular: "Popular games", bet: "Bet", won: "Won", lost: "Lost", push: "Push (1.00x)", void: "Void (Refunded)",
     transactions: "Transactions", login: "Log in", sendcode: "Send code", agent: "Agent",
@@ -63,7 +66,7 @@ const DICT: Record<"en" | "am", Record<string, string>> = {
     "multi-hot-5": "Multi Hot 5", "foxy-hot-20": "Foxy Hot 20", customer: "Customer", requestCoins: "Request Coins from Agent",
   },
   am: {
-    home: "ቤት", sports: "ስፖርት", games: "ጨዋታዎች", wallet: "ቦርሳ", history: "ታሪክ", balance: "ቀሪ ሂሳብ",
+    home: "ቤት", sports: "ስፖርት", games: "ጨዋታዎች", wallet: "ቦርሳ", history: "ታሪክ", chat: "ውይይት", balance: "ቀሪ ሂሳብ",
     deposit: "ገንዘብ አስገባ", withdraw: "ገንዘብ አውጣ", play: "ተጫወት", logout: "ውጣ", refresh: "አድስ",
     popular: "ተወዳጅ ጨዋታዎች", bet: "ውርርድ", won: "አሸንፈዋል", lost: "ተሸንፈዋል", push: "እኩል (1.00x)", void: "ተሰርዟል (ተመልሷል)",
     transactions: "የገንዘብ እንቅስቃሴ", login: "ይግቡ", sendcode: "ኮድ ላክ", agent: "ወኪል",
@@ -189,12 +192,13 @@ const NAV_ITEMS = [
   { href: "/sports", icon: "sports", key: "sports" },
   { href: "/games", icon: "games", key: "games" },
   { href: "/wallet", icon: "wallet", key: "wallet" },
-  { href: "/history", icon: "history", key: "history" },
+  { href: "/support", icon: "chat", key: "chat" },
 ] as const;
 
 export function CustomerShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { t } = useLang();
+  const { t, lang } = useLang();
+  const unread = useSupportBadge(path === "/support"); // unread support replies: one tiny GET a minute, paused while hidden or offline
   return (
     <>
       <div className="wrap">{children}</div>
@@ -203,8 +207,11 @@ export function CustomerShell({ children }: { children: ReactNode }) {
           const active = path === href || (href === "/games" && path?.startsWith("/games"));
           return (
             <Link key={href} href={href} className={active ? "on" : ""} aria-current={active ? "page" : undefined}>
-              <span className="ic"><NavIcon name={icon} size={18} /></span>
-              <span>{t(key)}</span>
+              <span className="ic">
+                <NavIcon name={icon} size={18} />
+                {key === "chat" && unread > 0 && <i className="nav-dot" aria-label={`${unread} ${tr(codeOf(lang), "unread")}`}>{unread > 9 ? "9+" : unread}</i>}
+              </span>
+              <span>{key === "chat" ? tr(codeOf(lang), "chat") : t(key)}</span>
             </Link>
           );
         })}
