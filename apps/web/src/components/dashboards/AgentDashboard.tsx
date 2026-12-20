@@ -29,7 +29,7 @@ const AccountProfileMenu = dynamic(() => import("../AccountProfileMenu"), { ssr:
 const L = {
   en: {
     float: "Float coins", depToday: "Deposits today", wdToday: "Paid today", playersCnt: "Assigned players",
-    weekDep: "7d Deposits", weekWd: "7d Withdrawals", estComm: "Est. 1% commission (7d)",
+    weekDep: "7d Deposits", weekWd: "7d Withdrawals", estComm: "Est. 5% commission (7d)",
     depQueue: "Deposit requests", wdQueue: "Withdrawal requests", noneWaiting: "None waiting.",
     ref: "Ref", customer: "Customer", openSlip: "Open receipt image", noSlip: "No slip attached", verifyReceipt: "Verify bank receipt",
     checkArrive: "Confirm the money arrived before approving.", payTo: "Pay to",
@@ -45,7 +45,7 @@ const L = {
   },
   am: {
     float: "የእጅ ሳንቲም", depToday: "የዛሬ ተቀማጭ", wdToday: "የዛሬ ክፍያ", playersCnt: "የተመደቡ ተጫዋቾች",
-    weekDep: "የ7 ቀን ተቀማጭ", weekWd: "የ7 ቀን ክፍያ", estComm: "ግምታዊ 1% ኮሚሽን (7 ቀን)",
+    weekDep: "የ7 ቀን ተቀማጭ", weekWd: "የ7 ቀን ክፍያ", estComm: "ግምታዊ 5% ኮሚሽን (7 ቀን)",
     depQueue: "የገንዘብ ማስገቢያ ጥያቄዎች", wdQueue: "የገንዘብ ማውጫ ጥያቄዎች", noneWaiting: "የሚጠብቅ የለም።",
     ref: "መለያ", customer: "ደንበኛ", openSlip: "የደረሰኝ ምስል ክፈት", noSlip: "ምስል አልተያያዘም", verifyReceipt: "የባንክ ደረሰኝ አረጋግጥ",
     checkArrive: "ከማጽደቅዎ በፊት ገንዘቡ መግባቱን ያረጋግጡ።", payTo: "ይክፈሉ ወደ",
@@ -136,8 +136,11 @@ export default function AgentDashboard() {
     return { tone: "gold", label: l.vManual };
   };
 
-  const weekVolume = Number(q?.week?.deposits ?? 0) + Number(q?.week?.withdrawals ?? 0);
-  const estComm = Math.round(weekVolume * 0.01 * 100) / 100;
+  // Same rule as the API (services/api/src/agentCycle/math.ts COMMISSION_RATE = 5%): commission is earned on completed
+  // customer DEPOSITS only (not withdrawals). This card is an estimate; the exact ledger is on the Agent Coin tab.
+  const AGENT_COMMISSION_RATE = 0.05;
+  const weekDeposits = Number(q?.week?.deposits ?? 0);
+  const estComm = Math.round(weekDeposits * AGENT_COMMISSION_RATE * 100) / 100;
 
   return (
     <main className="wrap wide">
