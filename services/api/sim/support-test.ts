@@ -118,4 +118,14 @@ test("idempotency keys and limits", () => {
   assert.ok(R.MAX_ACTIVE_THREADS >= 1 && R.MAX_THREADS_PER_DAY >= R.MAX_ACTIVE_THREADS && R.MAX_THREAD_MESSAGES >= 50);
 });
 
+test("assign to the Sub-Agent desk", () => {
+  assert.ok(R.canAssign(A1, t()) && R.canAssign(SUB, t()) && R.canAssign(SUPER, t({ status: "ESCALATED" })));
+  assert.ok(!R.canAssign(A1, t({ status: "ESCALATED" })), "an agent cannot move an escalated ticket on");
+  assert.ok(!R.canAssign(A2, t()), "an agent who does not own the ticket cannot assign it");
+  assert.ok(!R.canAssign(SUB, t({ status: "RESOLVED" })), "closed tickets are not handed over");
+  assert.ok(!R.canAssign(CUS, t()) && !R.canAssign(OTHER, t()), "customers never assign");
+  assert.ok(R.isAssignee("sub_admin") && !R.isAssignee("agent") && !R.isAssignee("customer") && !R.isAssignee("super_admin"));
+  assert.equal(R.CHAT_MAX, 500);
+});
+
 console.log(`\n${n} support tests passed`);

@@ -159,7 +159,7 @@ supportCustomerRouter.post('/threads', async (req, res) => {
   res.status(out.replay ? 200 : 201).json({ ...v, replay: out.replay });
 });
 
-const postSchema = z.object({ body: z.string().min(1).max(2000), clientKey: key });
+const postSchema = z.object({ body: z.string().min(1).max(R.CHAT_MAX, 'Message is too long'), clientKey: key });
 supportCustomerRouter.post('/threads/:id/messages', async (req, res) => {
   const b = postSchema.parse(req.body);
   const text = Bot.cleanText(b.body, Bot.MAX_MESSAGE);
@@ -268,7 +268,7 @@ supportStaffRouter.get('/threads/:id', async (req, res) => {
   });
 });
 
-const replySchema = z.object({ body: z.string().min(1).max(2000), internal: z.boolean().optional(), clientKey: key });
+const replySchema = z.object({ body: z.string().min(1).max(R.CHAT_MAX, 'Message is too long'), internal: z.boolean().optional(), clientKey: key });
 supportStaffRouter.post('/threads/:id/messages', async (req, res) => {
   const b = replySchema.parse(req.body);
   const text = Bot.cleanText(b.body, Bot.MAX_MESSAGE);
@@ -332,4 +332,29 @@ supportStaffRouter.patch('/threads/:id/status', async (req, res) => {
     await audit(c, u.id, 'support_status', String(id), { from: t.status, to: b.status });
   });
   res.json({ ok: true, status: b.status });
+});
+
+/** Hand a ticket to the Sub-Agent desk (a sub_admin). Tickets and audit rows only: no wallet, ledger or request table is touched. */
+const assignSchema = z.object({ assigneeId: z.string().uuid().optional(), note: z.string().max(R.CHAT_MAX).optional() });
+supportStaffRouter.patch('/threads/:id/assign', async (req, res) => {
+  const b = assignSchema.parse(req.body ?? {});
+  const u = actorOf(req), id = ticketIdOf(req);
+  const note = b.note ? Bot.cleanText(b.note, Bot.MAX_MESSAGE) : '';
+  const out = await withTx(async (c) => {
+    const t = (await c.query('SELECT id, customer_id, agent_id, assigned_to, status FROM support_threads WHERE id = $1 FOR UPDATE', [id])).rows[0] as R.Ticket | undefined;
+    if (!t || !R.canView(u, t)) throw new HttpError(404, 'Ticket not found', 'not_found');
+    if (!R.canAssign(u, t)) throw new HttpError(403, 'You cannot hand over this ticket', 'cannot_assign');
+    const target = b.assigneeId ?? (R.isAssignee(u.role) ? u.id : null);
+    if (!target) throw new HttpError(400, 'Choose a Sub-Agent to hand this ticket to', 'assignee_required');
+    const a = (await c.query('SELECT id, role FROM users WHERE id = $1', [target])).rows[0];
+    if (!a || !R.isAssignee(String(a.role))) throw new HttpError(400, 'Tickets can only be handed to a Sub-Agent', 'bad_assignee');
+    await c.query(
+      `UPDATE support_threads SET assigned_to = $2, status = CASE WHEN status = 'OPEN' THEN 'IN_REVIEW' ELSE status END, updated_at = now(), last_message_at = now() WHERE id = $1`,
+      [id, target],
+    );
+    await addMessage(c, id, { senderId: u.id, role: u.role, body: note || 'Handed to the Sub-Agent desk.', internal: true, meta: { assigned_to: target } });
+    await audit(c, u.id, 'support_assign', String(id), { from: t.assigned_to, to: target });
+    return { assignedTo: target as string };
+  });
+  res.json({ ok: true, ...out });
 });
