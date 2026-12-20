@@ -15,7 +15,8 @@ type Scope = "queue" | "mine" | "escalated" | "all";
 type SRow = { id: number; category: string; status: string; summary: string; reference: string | null; amount: number | null; last_message_at: string; customer: string; mine: boolean; taken: boolean; awaiting: boolean; assigned_name: string | null };
 type SMsg = { id: number; from: string; internal: boolean; body: string; botKey: string | null; meta: any; name: string | null; createdAt: string };
 type Summary = { queue: number; mine: number; escalated: number; awaiting: number };
-type Detail = { thread: any; can: { post: boolean; claim: boolean; statuses: string[] }; messages: SMsg[] };
+type Detail = { thread: any; can: { post: boolean; claim: boolean; assign?: boolean; statuses: string[] }; messages: SMsg[] };
+type Assignee = { id: string; name: string };
 
 const newKey = () => "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const timeOf = (iso: string) => { try { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
@@ -33,10 +34,16 @@ function StaffThread({ code, id, onBack }: { code: Code; id: number; onBack: () 
   const after = useRef(0);
   const pend = useRef<{ key: string; body: string; internal: boolean } | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
+  const [assignees, setAssignees] = useState<Assignee[] | null>(null);
+  const [pick, setPick] = useState(false);
+  const haveD = useRef(false);
+  const statusRef = useRef("");
 
   const refresh = useCallback(async () => {
     try {
       const r: Detail = await api(`/support/staff/threads/${id}?after=${after.current}`);
+      haveD.current = true;
+      statusRef.current = r.thread?.status ?? "";
       setD(r);
       setErr(null);
       if (r.messages.length) {
@@ -49,7 +56,19 @@ function StaffThread({ code, id, onBack }: { code: Code; id: number; onBack: () 
       throw e;
     }
   }, [id, code]);
-  usePoll(refresh, { baseMs: 6000, maxMs: 45000 }, [id]);
+  // First load reads the ticket; after that the paged (50) messages call every 5-8 s while the page is visible (usePoll pauses when hidden / offline).
+  const tick = useCallback(async () => {
+    if (!haveD.current) return refresh();
+    const r = await api(`/support/staff/threads/${id}/messages?after=${after.current}`);
+    const fresh: SMsg[] = Array.isArray(r?.messages) ? r.messages : [];
+    if (fresh.length) {
+      after.current = Math.max(after.current, ...fresh.map((m) => Number(m.id)));
+      setMsgs((p) => { const seen = new Set(p.map((m) => m.id)); return [...p, ...fresh.filter((m) => !seen.has(m.id))]; });
+    }
+    if (typeof r?.status === "string" && r.status !== statusRef.current) await refresh();
+    return fresh.length > 0;
+  }, [id, refresh]);
+  usePoll(tick, { baseMs: 6000, maxMs: 8000 }, [id]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
 
   const run = async (fn: () => Promise<unknown>) => {
@@ -65,6 +84,14 @@ function StaffThread({ code, id, onBack }: { code: Code; id: number; onBack: () 
       pend.current = null; setDraft("");
     });
   };
+  const openAssign = () => {
+    setPick((v) => !v);
+    if (assignees === null) void api("/support/staff/assignees").then((r) => setAssignees(Array.isArray(r?.assignees) ? r.assignees : [])).catch(() => setAssignees([]));
+  };
+  const assignTo = (assigneeId: string) => void run(async () => {
+    await api(`/support/staff/threads/${id}/assign`, { method: "PATCH", body: JSON.stringify({ assigneeId, note: note.trim() || undefined }) });
+    setNote(""); setPick(false);
+  });
   const claim = () => void run(() => api(`/support/staff/threads/${id}/claim`, { method: "POST", body: "{}" }));
   const setStatus = (status: string) => void run(async () => {
     await api(`/support/staff/threads/${id}/status`, { method: "PATCH", body: JSON.stringify({ status, note: note.trim() || undefined }) });
@@ -96,7 +123,7 @@ function StaffThread({ code, id, onBack }: { code: Code; id: number; onBack: () 
             <div key={m.id} className={"sc-m " + (m.internal ? "note" : m.from === "customer" ? "bot" : staffMsg ? "me" : "bot")}>
               <span className="sc-who">
                 {m.internal ? `${tr(code, "s_internalTag")} · ` : ""}
-                {m.from === "bot" ? tr(code, "who_bot") : m.from === "customer" ? tr(code, "s_customer") : m.name || tr(code, "who_support")}
+                {m.from === "bot" ? tr(code, "who_bot") : m.from === "customer" ? tr(code, "s_customer") : <><span className={"sc-role r-" + m.from}>{tr(code, m.from === "agent" ? "who_agent" : "who_" + m.from)}</span>{m.name || ""}</>}
               </span>
               <span className="sc-body">{m.from === "bot" ? botText(code, m.botKey, m.body, m.meta) : m.body}</span>
               <span className="sc-time">{timeOf(m.createdAt)}</span>
@@ -112,10 +139,24 @@ function StaffThread({ code, id, onBack }: { code: Code; id: number; onBack: () 
             <>
               <label className="sc-toggle"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} /> {tr(code, "s_internal")}</label>
               {internal && <p className="sc-hint">{tr(code, "s_internalHint")}</p>}
-              <textarea className="input" rows={3} maxLength={1000} value={draft} placeholder={tr(code, internal ? "s_internal" : "s_reply")} aria-label={tr(code, internal ? "s_internal" : "s_reply")} onChange={(e) => setDraft(e.target.value)} />
+              <textarea className="input" rows={3} maxLength={500} value={draft} placeholder={tr(code, internal ? "s_internal" : "s_reply")} aria-label={tr(code, internal ? "s_internal" : "s_reply")} onChange={(e) => setDraft(e.target.value)} />
               <button type="button" className="btn block green" disabled={busy || !draft.trim()} onClick={send}>{busy ? tr(code, "sending") : tr(code, internal ? "s_sendNote" : "s_sendReply")}</button>
             </>
           )}
+          {err && <p className="sc-err sc-retry" role="alert">{err} <button type="button" className="btn small ghost" disabled={busy} onClick={() => void run(() => refresh())}>{tr(code, "tryAgain")}</button></p>}
+          {d.can.assign && (
+            <>
+              <button type="button" className="btn small" disabled={busy} onClick={openAssign}>{tr(code, "s_assign")}</button>
+              {pick && (
+                <div className="sc-status" role="group" aria-label={tr(code, "s_assignPick")}>
+                  {assignees === null && <span className="muted">…</span>}
+                  {assignees && assignees.length === 0 && <span className="muted">{tr(code, "s_noAssignees")}</span>}
+                  {(assignees ?? []).map((a) => <button key={a.id} type="button" className="chip" disabled={busy} onClick={() => assignTo(a.id)}>{a.name}</button>)}
+                </div>
+              )}
+            </>
+          )}
+          {d.can.statuses.includes("RESOLVED") && <button type="button" className="btn small" disabled={busy} onClick={() => setStatus("RESOLVED")}>{tr(code, "s_close")}</button>}
           {d.can.statuses.length > 0 && (
             <>
               <p className="sc-hint">{tr(code, "s_setStatus")}</p>

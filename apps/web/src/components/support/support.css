@@ -44,3 +44,6 @@
 .nav a .ic { position: relative; }
 .nav-dot { position: absolute; top: -4px; right: -2px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 999px; display: grid; place-items: center; font-size: 10px; font-weight: 900; font-style: normal; color: #fff; background: var(--accent-coral); }
 @media (prefers-reduced-motion: reduce) { .sc-msgs { scroll-behavior: auto; } }
+.sc-role { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--accent-gold); border: 1px solid var(--accent-gold); background: var(--accent-gold-soft); }
+.sc-role.r-sub_admin, .sc-role.r-super_admin { color: #111; background: var(--accent-gold); }
+.sc-retry { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

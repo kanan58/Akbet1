@@ -238,9 +238,11 @@ function ThreadView({ code, id, onBack }: { code: Code; id: number; onBack: () =
   const bottom = useRef<HTMLDivElement | null>(null);
   const online = useOnline();
 
+  const haveThread = useRef(false);
   const refresh = useCallback(async () => {
     try {
       const d = await api(`/support/my/threads/${id}?after=${after.current}`);
+      haveThread.current = true;
       setThread(d.thread);
       const fresh: Msg[] = Array.isArray(d.messages) ? d.messages : [];
       setLoadErr(false);
@@ -254,7 +256,25 @@ function ThreadView({ code, id, onBack }: { code: Code; id: number; onBack: () =
       throw e;
     }
   }, [id]);
-  usePoll(refresh, { baseMs: 5000, maxMs: 45000 }, [id]);
+  // First load reads the ticket; after that only the small, paged (50) messages call, every 5-8 s while the page is visible (usePoll pauses when hidden / offline).
+  const tick = useCallback(async () => {
+    if (!haveThread.current) return refresh();
+    try {
+      const d = await api(`/support/my/threads/${id}/messages?after=${after.current}`);
+      const fresh: Msg[] = Array.isArray(d?.messages) ? d.messages : [];
+      setLoadErr(false);
+      if (typeof d?.status === "string") setThread((p) => (p && p.status !== d.status ? { ...p, status: d.status } : p));
+      if (fresh.length) {
+        after.current = Math.max(after.current, ...fresh.map((m) => Number(m.id)));
+        setMsgs((p) => { const seen = new Set(p.map((m) => m.id)); return [...p, ...fresh.filter((m) => !seen.has(m.id))]; });
+      }
+      return fresh.length > 0;
+    } catch (e) {
+      setLoadErr(true);
+      throw e;
+    }
+  }, [id, refresh]);
+  usePoll(tick, { baseMs: 5000, maxMs: 8000 }, [id]);
   useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [msgs.length]);
 
   const send = async () => {
@@ -294,7 +314,7 @@ function ThreadView({ code, id, onBack }: { code: Code; id: number; onBack: () =
           const text = m.meta?.intake && thread ? intakeText(thread) : botText(code, m.botKey, m.body, m.meta);
           return (
             <div key={m.id} className={"sc-m " + (mine ? "me" : m.from === "bot" ? "bot" : "staff")}>
-              {!mine && <span className="sc-who">{tr(code, "who_" + m.from)}</span>}
+              <span className="sc-who">{mine ? tr(code, "who_customer") : <><span className={"sc-role r-" + m.from}>{tr(code, "who_" + m.from)}</span></>}</span>
               <span className="sc-body">{text}</span>
               <span className="sc-time">{timeOf(m.createdAt)}</span>
             </div>
@@ -307,13 +327,13 @@ function ThreadView({ code, id, onBack }: { code: Code; id: number; onBack: () =
         <textarea
           className="input"
           rows={2}
-          maxLength={1000}
+          maxLength={500}
           value={draft}
           placeholder={tr(code, "typeMessage")}
           aria-label={tr(code, "typeMessage")}
           onChange={(e) => setDraft(e.target.value)}
         />
-        {sendErr && <p className="sc-err" role="alert">{sendErr}</p>}
+        {sendErr && <p className="sc-err sc-retry" role="alert">{sendErr} <button type="button" className="btn small ghost" disabled={sending} onClick={() => void send()}>{tr(code, "tryAgain")}</button></p>}
         <button type="button" className="btn block green" disabled={sending || !draft.trim()} onClick={() => void send()}>{sending ? tr(code, "sending") : tr(code, "send")}</button>
       </div>
     </div>

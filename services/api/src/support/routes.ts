@@ -268,7 +268,7 @@ supportStaffRouter.get('/threads/:id', async (req, res) => {
   const { customer_id: _c, agent_id: _a, linked_id: _l, ...safe } = t as Record<string, any>;
   res.json({
     thread: { ...safe, mine: t.assigned_to === u.id, taken: t.assigned_to !== null, linked },
-    can: { post: R.canStaffPost(u, t), claim: R.canClaim(u, t) && t.assigned_to !== u.id, statuses: R.allowedStatuses(u, t) },
+    can: { post: R.canStaffPost(u, t), claim: R.canClaim(u, t) && t.assigned_to !== u.id, assign: R.canAssign(u, t), statuses: R.allowedStatuses(u, t) },
     messages: R.visibleTo(u.role, msgs).map((m) => ({
       id: m.id, from: m.sender_role, internal: m.internal, body: m.body, botKey: m.bot_key, meta: m.meta, name: m.sender_name, createdAt: m.created_at,
     })),
@@ -349,6 +349,12 @@ supportStaffRouter.patch('/threads/:id/status', async (req, res) => {
     await audit(c, u.id, 'support_status', String(id), { from: t.status, to: b.status });
   });
   res.json({ ok: true, status: b.status });
+});
+
+/** The Sub-Agent desk: who a ticket can be handed to (id and display name only). Read-only. */
+supportStaffRouter.get('/assignees', async (_req, res) => {
+  const { rows } = await pool.query(`SELECT id, coalesce(full_name, email, phone) AS name FROM users WHERE role = 'sub_admin' AND status::text <> 'frozen' ORDER BY name LIMIT 50`);
+  res.json({ assignees: rows });
 });
 
 /** Hand a ticket to the Sub-Agent desk (a sub_admin). Tickets and audit rows only: no wallet, ledger or request table is touched. */
