@@ -43,6 +43,18 @@ export function canTransition(u: Actor, t: Ticket, to: Status): boolean {
   return t.status !== "ESCALATED";
 }
 
+/** The tier a ticket can be handed to: sub-admins (the "Sub-Agent" desk). */
+export const isAssignee = (role: string): boolean => role === "sub_admin";
+
+/** Longest message a person can type into the chat (customers and staff). Longer text is refused, never silently cut. */
+export const CHAT_MAX = 500;
+
+/** Handing a ticket to the Sub-Agent desk: staff who may view it. Agents only while it is not already ESCALATED (then only the support team moves it on); nobody on a closed ticket. */
+export function canAssign(u: Actor, t: Ticket): boolean {
+  if (!isStaff(u.role) || !canView(u, t) || t.status === "RESOLVED") return false;
+  return isSupportLead(u.role) || t.status !== "ESCALATED";
+}
+
 /** Which statuses this staff member can move this ticket to (drives the buttons). */
 export function allowedStatuses(u: Actor, t: Ticket): Status[] {
   return STATUSES.filter((s) => canTransition(u, t, s));
