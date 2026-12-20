@@ -72,6 +72,8 @@ export function PokerFair({ roundId, seedHash, seed, settled, lang }: { roundId:
 }
 
 export const POKER_CSS = `
+.pk-logo{display:block;margin:0 auto 8px;width:120px;height:120px;max-width:40vw;max-height:40vw;object-fit:contain;filter:drop-shadow(0 3px 8px rgba(0,0,0,.55))}
+.pk-logo-fb{margin:0 auto 8px;width:max-content;max-width:100%;padding:6px 14px;border-radius:999px;border:1px solid #d4af37;color:#f5d36b;background:#14110a;font-weight:800;letter-spacing:.12em;font-size:13px;text-align:center}
 .pk-table{padding:10px;border-radius:16px;margin-bottom:8px;background:linear-gradient(160deg,#0f3b2a,#0b2a3a);border:1px solid #1e6a4c;box-shadow:inset 0 2px 12px rgba(0,0,0,.45)}
 .pk-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#a7e3c8;margin:4px 0}
 .pk-sec small{font-weight:600;letter-spacing:0;text-transform:none;opacity:.85;margin-left:6px}
