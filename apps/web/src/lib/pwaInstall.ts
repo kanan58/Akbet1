@@ -43,3 +43,4 @@ export function isStandalone(): boolean {
   } catch { return false; }
 }
 export const isAndroid = (): boolean => { try { return /Android/i.test(navigator.userAgent); } catch { return false; } };
+export const isIos = (): boolean => { try { return /iPhone|iPad|iPod/i.test(navigator.userAgent); } catch { return false; } };
