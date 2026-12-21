@@ -1,0 +1,34 @@
+/* Optional 3D effects. Pure CSS, no images. Every rule here only applies to elements the components render in "3d" mode;
+   in "flat" mode they render plain elements without these classes. */
+
+.fx3d {
+  --fx-p: 900px;
+  --fx-rx: 0deg;
+  --fx-ry: 0deg;
+  --fx-s: 1;
+  --fx-gx: 50%;
+  --fx-gy: 50%;
+  position: relative;
+  transform-style: preserve-3d;
+  transform: perspective(var(--fx-p)) rotateX(var(--fx-rx)) rotateY(var(--fx-ry)) scale(var(--fx-s));
+  transition: transform 0.2s ease-out;
+}
+/* while the pointer is on the card: follow it closely, and only now ask the browser for a GPU layer */
+.fx3d.fx3d-live { transition-duration: 0.06s; will-change: transform; }
+
+.fx3d-glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at var(--fx-gx) var(--fx-gy), rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 55%);
+  transition: opacity 0.2s;
+}
+.fx3d.fx3d-live .fx3d-glare { opacity: 1; }
+
+/* <Layer3D z={24}> pops a child out of the card */
+.fx3d > .fx3d-layer { transform: translateZ(var(--fx-z, 0px)); }
+
+@media (prefers-reduced-motion: reduce) { .fx3d, .fx3d-glare { transition: none; } }
+html[data-lite="1"] .fx3d, html[data-lite="1"] .fx3d-glare { transition: none; }
