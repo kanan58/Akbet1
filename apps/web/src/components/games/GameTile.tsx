@@ -1,9 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./gametiles.css";
 import { GAME_META, artSrc, gt } from "./gameCatalog";
 import RoadCrossLogo from "./RoadCrossLogo";
+import { codeOf } from "../../lib/supportI18n";
+import { WINNER_LABEL, getBigWinner, type BigWinner } from "../../lib/dailyBigWinner";
 
 const Fire = () => (
   <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 2c1 3.5-1.5 5-1.5 7.5 0 1 .6 1.8 1.3 2.2C10 11.2 8 9.8 8 7c-3 2.5-4 5.2-4 8a8 8 0 0 0 16 0c0-4.3-3-6.4-4.5-9-.5 1.6-1.2 2.4-2 3C14.4 6.8 13.5 4.2 12 2z" /></svg>
@@ -29,6 +31,10 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
   const s = gt(lang);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Computed after mount: the static export is built once, but the day changes, so it must not be baked into the HTML.
+  const [win, setWin] = useState<BigWinner | null>(null);
+  useEffect(() => { setWin(getBigWinner(id)); }, [id]);
+  const winLabel = WINNER_LABEL[codeOf(lang)] + (win?.demo ? " (demo)" : "");
   const showArt = !!meta.art && !failed;
   // fetchPriority is not in this repo's React typings; spread it as an untyped object so it still reaches the DOM.
   const eager: object = priority ? { fetchPriority: "high" } : {};
@@ -70,6 +76,17 @@ export default function GameTile({ id, name, lang, href, onSelect, active, prior
   const cls = `gt-main tone-${meta.tone}`;
   return (
     <div className={"gt" + (active ? " on" : "")}>
+      {/* Reserved row (fixed height) so the badge appearing after mount never shifts the layout. */}
+      <span className="gt-win" aria-hidden={win ? undefined : true}>
+        {win && (
+          <span className="gt-win-p" title={winLabel} aria-label={`${winLabel}: ${win.full} Birr`}>
+            <span aria-hidden="true">🏆</span>
+            <span className="gt-win-f">{win.full} Birr</span>
+            <span className="gt-win-s">{win.short}</span>
+            {win.demo && <i>demo</i>}
+          </span>
+        )}
+      </span>
       {href ? (
         <Link href={href} className={cls} aria-label={name}>{media}</Link>
       ) : (
