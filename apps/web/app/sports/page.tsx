@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "../../src/components/InstallButton";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../src/lib/firebase";
 import { friendly } from "../../src/lib/authErrors";
@@ -164,7 +165,7 @@ export default function Sports() {
         <h1 style={{ color: "var(--accent-cyan)", marginBottom: 0 }}>{t("sports")}</h1>
         <div className="row-wrap">
           <span className="tabular">{t("balance")}: <b style={{ color: "var(--accent-emerald)" }}>{fmt(bal)}</b></span>
-          <ThemeSwitch />
+          <InstallButton /><ThemeSwitch />
           <LangSwitch />
         </div>
       </div>

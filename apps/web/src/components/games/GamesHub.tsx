@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "../InstallButton";
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -504,7 +505,7 @@ export default function GamesHub({ initialGame = "multi-hot-5", dedicated = fals
         </div>
         <div className="row-wrap">
           <StatusBadge label={bal === null ? "—" : `${fmt(bal)} ${l.coinsLabel}`} tone="emerald" />
-          <ThemeSwitch />
+          <InstallButton /><ThemeSwitch />
           <LangSwitch />
           <button type="button" className="btn small ghost" onClick={logout}>{t("logout")}</button>
         </div>

@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "../InstallButton";
 import { useEffect, useState } from "react";
 import BrandLogo from "../BrandLogo";
 import Link from "next/link";
@@ -84,7 +85,7 @@ export default function CustomerDashboard() {
         <h1 className="brand-h1"><BrandLogo size="sm" priority /></h1>
         <div className="row-wrap">
           <button type="button" className="btn small ghost" onClick={load}>{t("refresh")}</button>
-          <ThemeSwitch />
+          <InstallButton /><ThemeSwitch />
           <AccountProfileMenu />
         </div>
       </div>

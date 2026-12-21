@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "../../src/components/InstallButton";
 import { useEffect, useRef, useState } from "react";
 import { ref, uploadBytes } from "firebase/storage";
 import { api, auth, storage } from "../../src/lib/firebase";
@@ -311,7 +312,7 @@ export default function Wallet() {
           <span className="muted">{t("balance")}: <b className="tabular">{summary ? fmt(summary.balance) : "—"}</b></span>
         </div>
         <div className="row-wrap">
-          <ThemeSwitch />
+          <InstallButton /><ThemeSwitch />
           <LangSwitch />
         </div>
       </div>
