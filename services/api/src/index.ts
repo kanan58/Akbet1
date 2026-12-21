@@ -19,6 +19,7 @@ import { agentCycleRouter, adminCycleRouter } from "./agentCycle/routes.js";
 import { monitorRouter } from "./routes/monitor.js";
 import { walletRouter } from "./routes/wallet.js";
 import { supportCustomerRouter, supportStaffRouter } from "./support/routes.js";
+import { bigWinnersRouter } from "./games/bigWinners.js";
 import { profileRouter } from "./routes/profile.js";
 import { vipMeRouter, vipAdminRouter } from "./vip/routes.js";
 import { expireStaleRounds } from "./games/play.js";
@@ -232,6 +233,7 @@ app.use("/admin/games", staffNetwork, requireRole("super_admin"), adminGamesRout
 app.use("/super-admin", staffNetwork, requireRole("super_admin"), adminExtraRouter);
 app.use("/super-admin/games", staffNetwork, requireRole("super_admin"), adminGamesRouter);
 app.use("/history", perUser(60), requireRole("customer"), historyRouter);
+app.use("/big-winners", perUser(60), requireRole("customer"), bigWinnersRouter);   // read-only aggregate for the lobby badge
 app.use("/rg", perUser(30), requireRole("customer"), rgRouter);
 app.use("/sports", perUser(120), requireRole("customer"), sportsRouter);
 app.use("/games", perUser(240), requireRole("customer"), gamesRouter);

@@ -1,4 +1,10 @@
+import { useEffect, useState } from "react";
+import { api } from "./firebase";
+
 // "Today's Big Winner" badge data for the game lobby tiles.
+//
+// LIVE: USE_DEMO_WINNERS is false, so the badge shows the biggest real win per game in the last 24 hours (GET /big-winners, read-only).
+// Games with no win in that window show no badge. The sample generator below is kept only for local design work: with the flag on, the badge is tagged "demo".
 //
 // DEMO MODE: while USE_DEMO_WINNERS is true the amount is a SAMPLE, generated on the device from today's UTC date + the game slug.
 // It is stable all day (same value on every refresh and every phone), changes at 00:00 UTC, and needs no network or backend call.
@@ -7,7 +13,7 @@
 // AFTER LAUNCH: set USE_DEMO_WINNERS = false and return real values from `realBigWinner` (e.g. read them from a cached API response).
 // While the flag is false and `realBigWinner` returns null, no badge is shown.
 
-export const USE_DEMO_WINNERS = true;
+export const USE_DEMO_WINNERS = false;
 
 /** Sample range per game slug, in Birr. Amounts are rounded to the nearest 5,000. */
 export const DEMO_RANGES: Record<string, [number, number]> = {
@@ -57,11 +63,43 @@ function mulberry32(a: number): () => number {
   };
 }
 
-export const formatBirr = (n: number): string => n.toLocaleString("en-US");
-export const shortBirr = (n: number): string => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : `${Math.round(n / 1000)}K`);
+export const formatBirr = (n: number): string => n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 0 : 2 });
+export const shortBirr = (n: number): string =>
+  n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${+(n / 1000).toFixed(n < 10_000 ? 1 : 0)}K` : formatBirr(n);
 
-/** Real data hook for after launch. Return null until it is wired. */
-function realBigWinner(_slug: string): number | null { return null; }
+let live: Record<string, number> | null = null;
+let liveAt = 0;
+let inflight = false;
+const liveSubs = new Set<() => void>();
+async function loadLive() {
+  if (inflight) return;
+  inflight = true;
+  try {
+    const r = await api("/big-winners");
+    live = r && typeof r.winners === "object" && r.winners ? (r.winners as Record<string, number>) : {};
+    liveAt = Date.now();
+    liveSubs.forEach((f) => f());
+  } catch { /* keep the old values; the next tick retries */ } finally { inflight = false; }
+}
+function realBigWinner(slug: string): number | null {
+  const v = live?.[slug];
+  return typeof v === "number" && v > 0 ? v : null;
+}
+
+/** The badge value for one game. Live mode: one small GET shared by all tiles, refreshed every 5 minutes, only while the page is visible. */
+export function useBigWinner(slug: string): BigWinner | null {
+  const [v, setV] = useState<BigWinner | null>(null);
+  useEffect(() => {
+    const apply = () => setV(getBigWinner(slug));
+    apply();
+    if (USE_DEMO_WINNERS) return;
+    liveSubs.add(apply);
+    if (!live || Date.now() - liveAt > 300_000) void loadLive();
+    const iv = window.setInterval(() => { if (!document.hidden && Date.now() - liveAt > 300_000) void loadLive(); }, 60_000);
+    return () => { liveSubs.delete(apply); window.clearInterval(iv); };
+  }, [slug]);
+  return v;
+}
 
 export function getBigWinner(slug: string, now: Date = new Date()): BigWinner | null {
   let amount: number | null = null;
