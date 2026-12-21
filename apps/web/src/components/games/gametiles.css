@@ -46,3 +46,8 @@
 .gt-win-p i { font-style: normal; font-size: 7px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; opacity: .75; }
 .gt-win-s { display: none; }
 @media (max-width: 359px) { .gt-win-f { display: none; } .gt-win-s { display: inline; } }
+
+/* The winner row (18px + 4px) sits above the tile inside .gt, so the status tag and the favourite button, which are positioned
+   against .gt, move down by the same amount: nothing overlaps the winner pill at 320px and up. */
+.gt-badge { top: 28px; }
+.gt-fav { top: 26px; }
