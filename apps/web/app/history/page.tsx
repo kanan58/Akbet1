@@ -1,4 +1,5 @@
 "use client";
+import InstallButton from "../../src/components/InstallButton";
 import { useEffect, useState } from "react";
 import { api } from "../../src/lib/firebase";
 import { friendly } from "../../src/lib/authErrors";
@@ -45,7 +46,7 @@ export default function History() {
         <h1>{t("history")}</h1>
         <div className="row-wrap">
           <button type="button" className="btn small ghost" onClick={load}>{t("refresh")}</button>
-          <ThemeSwitch />
+          <InstallButton /><ThemeSwitch />
           <LangSwitch />
         </div>
       </div>
